@@ -4,14 +4,13 @@ Every release gets a number and a few lines here, newest first. How to make one 
 
 The number is `major.minor.patch`:
 
-- **Full check-up.** Fixed what a review of every page and the security code turned up: the team's report list showed "OUT-" with no number on example data; the generators summary had a stray full stop before a comma; the accounts page pointed to a password menu "at the bottom of the sidebar" that is now at the top of the page; the "already reported" box on the report page was yellow (now the brand blue tint); the top bar's leftover see-through blur is gone; a dash and a middle dot used as separators are now commas. The coloured bars down the side of report rows, notices, the generators summary and the chosen menu item are gone: the words already say what each one is. A library the server uses for reading requests had a known weakness (a crafted compressed request could stall it) and is updated.
 - **Patch** (2.1.1): a fix, with nothing new to learn.
 - **Minor** (2.2.0): something new, and everything old still works.
 - **Major** (3.0.0): something people or the team have to do differently, or a change to the server setup that needs a step during the upgrade.
 
 ## Not released yet
 
-To do during the upgrade: nothing by hand. Migrations `011` to `017` add the generator, word-review and generator-tap tables and a column on votes; they run by themselves on start.
+To do during the upgrade: nothing by hand. Migrations `011` to `018` add the generator, word-review and generator-tap tables, a column on votes and the OpenStreetMap id on utility sites; they run by themselves on start.
 
 New:
 
@@ -62,6 +61,10 @@ Fixed (from the November audit, each with a test that failed before):
 - Alerts could be pointed at any server, and one address could sign up hundreds of times. Only the phone makers' push services are accepted now, and sign-ups are limited per address.
 - When several reports come from one internet address, the team page says so before a crew is sent.
 - The team's generator table was too wide on a phone, and a count was hard to read.
+
+Fixed:
+
+- **Full check-up.** Fixed what a review of every page and the security code turned up: the team's report list showed "OUT-" with no number on example data; the generators summary had a stray full stop before a comma; the accounts page pointed to a password menu "at the bottom of the sidebar" that is now at the top of the page; the "already reported" box on the report page was yellow (now the brand blue tint); the top bar's leftover see-through blur is gone; a dash and a middle dot used as separators are now commas. The coloured bars down the side of report rows, notices, the generators summary and the chosen menu item are gone: the words already say what each one is. A library the server uses for reading requests had a known weakness (a crafted compressed request could stall it) and is updated.
 
 ## 2.1.0, 21 October 2026
 

@@ -23,7 +23,7 @@ mobile data, in Sorani, Kurmanji, Arabic or English.
 ## Commands
 
 ```
-npm run dev                 the site on :3000, reloads on change
+npm run dev                 the site on :8080, reloads on change
 npm run test:quick          everything except the browser tests (seconds)
 npm test                    everything, with Playwright + axe on a phone
 npx prettier --write . && npx eslint .
