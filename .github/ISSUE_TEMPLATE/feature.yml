@@ -1,0 +1,22 @@
+﻿name: Idea or new feature
+description: Something the site should do that it doesn't yet
+labels: [enhancement]
+body:
+  - type: textarea
+    id: who
+    attributes:
+      label: Who needs it and why
+      description: Residents, generator owners or the team, and what problem it solves.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What it should do
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: How we'll know it's done
+      placeholder: "- [ ] ..."

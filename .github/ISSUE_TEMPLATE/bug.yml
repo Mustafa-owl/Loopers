@@ -1,0 +1,31 @@
+﻿name: Something is broken
+description: A page, button or rule that doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Page or screen
+      placeholder: e.g. report page, team Reports screen
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device
+      options: [Phone, Computer, Both]
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options: [English, Sorani, Kurmanji, Arabic]
+  - type: textarea
+    id: shots
+    attributes:
+      label: Screenshot
+      description: Drag a picture here if you have one.
