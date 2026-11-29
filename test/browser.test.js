@@ -40,7 +40,10 @@ const PAGES = [
 
 let app, browser, why, bossLogin;
 before(async () => {
-  if (process.env.SKIP_BROWSER) {
+  // npm sets npm_lifecycle_event to the script's name. Checking it means
+  // "npm run test:quick" skips the browser on Windows too, where
+  // "SKIP_BROWSER=1 node ..." in package.json doesn't work.
+  if (process.env.SKIP_BROWSER || process.env.npm_lifecycle_event === "test:quick") {
     why = "SKIP_BROWSER is set";
     return;
   }
