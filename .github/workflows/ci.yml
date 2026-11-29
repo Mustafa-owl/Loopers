@@ -1,11 +1,8 @@
-# Runs on every push and every pull request. A pull request can't be merged
-# while this is red (turn on "Require status checks" for main in the GitHub
-# repository settings, under Branches).
 name: checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 concurrency:
