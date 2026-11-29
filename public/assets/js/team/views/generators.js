@@ -23,6 +23,12 @@ let pick = null;
 const STATUSES = ["running", "standby", "off", "removed"];
 const KINDS = ["neighbourhood", "compound", "backup"];
 
+// 07501234567 -> 0750 123 4567, the same as the residents' generator cards,
+// so the team can read it out over the phone. Anything else stays as typed.
+function spacedPhone(phone) {
+  return phone.replace(/^(\d{4})(\d{3})(\d{4})$/, "$1 $2 $3");
+}
+
 function areaOptions(selected) {
   const all = EU.sortedAreas();
   const opt = (a) =>
@@ -168,7 +174,7 @@ export default {
             <td><strong dir="auto">${esc(g.name)}</strong><br><span class="small muted">${esc(EU.placeName(g.area))}${g.kind !== "neighbourhood" ? comma() + esc(t("tm.gen.k." + g.kind)) : ""}</span></td>
             <td>${g.status === "running" ? `<span class="tm-on">${esc(EU.t("gen.s.running"))}</span>` : esc(EU.t("gen.s." + g.status))}${g.hours.length ? `<br><span class="small muted" dir="ltr">${esc(hoursText(g.hours))}</span>` : ""}
               <br><span class="small muted">${esc(EU.t(g.updatedVia === "owner" ? "gen.byOwner" : "gen.byTeam", { time: EU.ago(g.updatedAt) }))}</span>${g.checks && (g.checks.on || g.checks.off) ? `<br><span class="small${(g.status === "running" ? g.checks.off >= 2 && !g.checks.on : g.checks.on >= 2 && !g.checks.off) ? " tm-oneplace" : " muted"}">${esc(neighbours(g.checks))}</span>` : ""}</td>
-            <td dir="auto">${esc(g.owner || "")}${g.phone ? `<br><span class="small" dir="ltr">${esc(g.phone)}</span>` : ""}<br><span class="small muted">${esc(t(g.hasLink ? "tm.gen.hasLink" : "tm.gen.noLink"))}</span></td>
+            <td dir="auto">${esc(g.owner || "")}${g.phone ? `<br><a class="small" href="tel:${esc(g.phone)}" dir="ltr">${esc(spacedPhone(g.phone))}</a>` : ""}<br><span class="small muted">${esc(t(g.hasLink ? "tm.gen.hasLink" : "tm.gen.noLink"))}</span></td>
             <td>${
               mine
                 ? `<div class="tm-row-acts"><button type="button" class="btn btn--small btn--quiet" data-edit="${esc(g.id)}">${esc(t("ad.edit"))}</button>
