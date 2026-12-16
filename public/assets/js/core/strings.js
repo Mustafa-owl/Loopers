@@ -228,7 +228,7 @@ window.EU_STRINGS = {
     kmr: "Taxekê an bajarekî hilbijêre",
     ar: "اختر حيًّا أو مدينة",
   },
-  "home.locate": { en: "Use my location", ckb: "شوێنەکەم بەکاربهێنە", kmr: "Cihê min bi kar bîne", ar: "استخدم موقعي" },
+  "home.locate": { en: "Use my location", ckb: "شوێنی ئێستات بەکاربهێنە.", kmr: "Cihê xwe yê niha bi kar bîne.", ar: "ااستخدم موقعي الحالي. },
   "home.locating": {
     en: "Finding you…",
     ckb: "شوێنەکەت دەدۆزینەوە…",
