@@ -87,3 +87,16 @@ export function readLangs(root) {
 export function svcName(service) {
   return service ? t("svc." + service) : t("tm.both");
 }
+
+// Phone numbers as "0750 123 4567" or "+964 750 123 4567".
+// Anything that doesn't look like an Iraqi mobile number comes back unchanged.
+export function formatPhone(raw) {
+  if (raw == null) return "";
+  const text = String(raw);
+  const digits = text.trim().replace(/[\s-]/g, "");
+  let m = digits.match(/^0(7\d{2})(\d{3})(\d{4})$/);
+  if (m) return `0${m[1]} ${m[2]} ${m[3]}`;
+  m = digits.match(/^(?:\+|00)964(7\d{2})(\d{3})(\d{4})$/);
+  if (m) return `+964 ${m[1]} ${m[2]} ${m[3]}`;
+  return text;
+}
