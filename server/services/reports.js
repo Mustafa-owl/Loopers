@@ -219,9 +219,10 @@ export function createReports({ db, limits, live, push, audit, photos, now }) {
     /* A resident sends a report. If the same problem is already open in that
        neighbourhood, theirs joins it as a "Me too" instead of a duplicate. */
     create(body, who) {
-      const area = String(body.area || "");
-      const service = String(body.service || "");
-      const problem = String(body.problem || "");
+      const { area, service, problem } = body ?? {};
+      // A one-element array would otherwise turn into a valid selection when cast to text.
+      if (typeof area !== "string" || typeof service !== "string" || typeof problem !== "string") throw badRequest();
+      if (body.note != null && typeof body.note !== "string") throw badRequest();
       if (!isArea(area) || !isProblem(service, problem)) throw badRequest();
       const note = cleanNote(body.note);
       if (!note.ok) throw badRequest(note.reason);
@@ -278,7 +279,7 @@ export function createReports({ db, limits, live, push, audit, photos, now }) {
       limits.record("report", who.device, area);
       limits.record("report:ip", who.ip);
       announce(result.row, result.becameConfirmedOutage);
-      return { id: result.id, merged: result.merged, report: toPublic(result.row) };
+      return { id: result.id, no: result.row.no, merged: result.merged, report: toPublic(result.row) };
     },
 
     /* "Me too" or "Fine here". Tapping the same one again takes it back. */
