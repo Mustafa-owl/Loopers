@@ -19,6 +19,12 @@
   <div class="toolbar">
     <label class="sr-only" for="q" data-i18n="areas.search">Search</label>
     <input class="field-search" id="q" type="search" autocomplete="off" data-i18n-attr="placeholder:areas.search">
+    <label class="sr-only" for="service-filter" data-i18n="map.show">Show</label>
+    <select id="service-filter" class="field-search" aria-label="Service">
+      <option value="both" data-i18n="map.both">Both</option>
+      <option value="electricity" data-i18n="svc.electricity">Electricity</option>
+      <option value="water" data-i18n="svc.water">Water</option>
+    </select>
     <label class="check"><input type="checkbox" id="only"> <span data-i18n="areas.onlyProblems">Only places with problems</span></label>
     <span class="muted small" id="count" aria-live="polite"></span>
   </div>
