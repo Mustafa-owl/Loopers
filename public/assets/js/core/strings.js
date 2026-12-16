@@ -20,7 +20,7 @@ window.EU_STRINGS = {
   "nav.home": { en: "Home", ckb: "سەرەتا", kmr: "Destpêk", ar: "الرئيسية" },
   "nav.map": { en: "Map", ckb: "نەخشە", kmr: "Nexşe", ar: "الخريطة" },
   "nav.areas": { en: "Neighbourhoods", ckb: "گەڕەکەکان", kmr: "Tax", ar: "الأحياء" },
-  "nav.runaki": { en: "Runaki & bills", ckb: "ڕووناکی و پسوولە", kmr: "Runakî û fatûre", ar: "روناكي والفواتير" },
+  "nav.runaki": { en: "Runaki & bills", ckb: "پسووڵەی ڕووناکی", kmr: "Runakî û fatûre", ar: "روناكي والفواتير" },
   "nav.about": { en: "About", ckb: "دەربارە", kmr: "Derbarê me", ar: "عن الموقع" },
   "nav.report": { en: "Report a problem", ckb: "ڕاگەیاندنی کێشە", kmr: "Pirsgirêkekê ragihîne", ar: "بلّغ عن مشكلة" },
   "nav.menu": { en: "Menu", ckb: "مێنیو", kmr: "Menû", ar: "القائمة" },
