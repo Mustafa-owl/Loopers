@@ -358,9 +358,9 @@ window.EU_STRINGS = {
   },
   "story.4.title": {
     en: "So neighbours tell each other",
-    ckb: "بۆیە دراوسێکان بە یەکتر دەڵێن",
-    kmr: "Ji ber vê cîran ji hev re dibêjin",
-    ar: "لذلك يُخبر الجيران بعضهم بعضًا",
+    ckb: "بۆیە، دراوسێکان ئاگاداری یەکتر دەکەنەوە.",
+    kmr: "Ji ber vê yekê, cîran bi hevûdu re agahdarî parve dikin.",
+    ar: "لذلك، يقوم الجيران بإبلاغ بعضهم بعضًا.",
   },
   "story.4.body": {
     en: "Report a cut or a water problem in a few taps. When a second neighbour confirms it, it turns red on the map, and when it's fixed it clears. If it's only your house, it goes privately to the team, who call you back.",
@@ -382,4 +382,3 @@ window.EU_STRINGS = {
     kmr: "Wek ku ji hevalekî re dinivîsî binivîse, bi soranî, kurmancî, erebî an îngilîzî. «⁨slaw, karaba haya?⁩» jî fêm dike. Bi heman zimanî bersiv dide.",
     ar: "اكتب كما تكتب لصديق، بالسورانية أو الكرمانجية أو العربية أو الإنجليزية. حتى لو كتبت «⁨slaw, karaba haya?⁩» سيفهمك، ويردّ عليك باللغة نفسها.",
   },
-
