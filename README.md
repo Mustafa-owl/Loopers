@@ -57,6 +57,12 @@ Without the seed, create your first admin account with:
 npm run create-admin -- --username admin --name "Admin"
 ```
 
+## Check the public report form
+
+Open [Report a problem](http://localhost:8080/report.html). Choose “The whole street or more”, select a utility and a problem, then pick a neighbourhood. The note is optional. A successful online submission displays the same OUT number staff see at the outage desk. If a neighbour already reported the same open problem, both people share that number. A queued offline report has no number yet.
+
+Run `node --test test/report.test.js` for the five report creation checks. Run `npm test` for the full suite and `npm run lint` for the JavaScript checks. See [the coding standard](CODING_STANDARD.md) for review guidelines.
+
 ## Other commands
 
 | Command | What it does |

@@ -15,6 +15,7 @@ To do during the upgrade: nothing by hand. Migrations `011` to `017` add the gen
 
 New:
 
+- **Outage receipts.** After you send a public report online, you can quote the OUT number at the desk. Neighbours reporting the same open outage see the same number. A report waiting to send offline has no number yet.
 - **Neighbourhood generators.** Each neighbourhood page has a Generators section: which generators serve it, whether each is running, ready or off, today's hours, the price per ampere, and the owner's phone if they agreed to show it. A new Generators page lists them all by city, with a "running now" filter.
   - **Owners update their own generator** from a private link the electricity team sends them (no account). They can say running, ready or off, today's hours, this month's price and a short message. A new link stops the old one.
   - **When a generator starts running**, people who follow that area for electricity get an alert, at most once every 3 hours per generator.

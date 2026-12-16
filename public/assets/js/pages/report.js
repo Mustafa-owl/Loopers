@@ -201,7 +201,7 @@
       }
       if (!res.ok) return failed(res);
       rememberArea(area);
-      done(area, res.merged, res.id);
+      done(area, res.merged, res.id, res.no);
     } finally {
       busy(false);
     }
@@ -209,6 +209,8 @@
 
   // No connection: the report waits on this phone and goes out by itself
   function doneOffline(area) {
+    $("done-reference").hidden = true;
+    $("done-number").textContent = "";
     $("done-body").textContent = EU.t("report.queued", { area: EU.areaName(area) });
     $("done-area").textContent = EU.t("report.view", { area: EU.areaName(area) });
     $("done-area").href = "/area.html?a=" + encodeURIComponent(area);
@@ -224,7 +226,10 @@
     EU.setMyArea(area);
   }
 
-  function done(area, merged, id) {
+  function done(area, merged, id, no) {
+    const numbered = Number.isSafeInteger(no) && no > 0;
+    $("done-reference").hidden = !numbered;
+    $("done-number").textContent = numbered ? "OUT-" + no : "";
     const name = EU.areaName(area);
     $("done-body").textContent = EU.t(merged ? "report.merged" : "report.sentBody", { area: name });
     $("done-area").textContent = EU.t("report.view", { area: name });
