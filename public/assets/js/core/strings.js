@@ -58,9 +58,9 @@ window.EU_STRINGS = {
   "state.back": { en: "Back to normal", ckb: "ئاسایی بووەتەوە", kmr: "Vegeriyaye", ar: "الوضع طبيعي" },
   "state.none": {
     en: "No reports today",
-    ckb: "ئەمڕۆ هیچ ڕاپۆرتێک نییە",
-    kmr: "Îro tu rapor tune",
-    ar: "لا بلاغات اليوم",
+    ckb: "هیچ ڕاپۆرتێک لەلایەن هاوڵاتیانەوە تۆمار نەکراوە",
+    kmr: "Tu rapor ji aliyê welatiyan ve nehatine tomarkirin.",
+    ar: "لم يتم تسجيل أي بلاغات من قبل المواطنين.",
   },
   "state.unconfirmed": {
     en: "Not confirmed yet",
