@@ -316,6 +316,16 @@ export function createReports({ db, limits, live, push, audit, photos, now }) {
         return { mine, ...settle(r.id, before) };
       })();
 
+      // Keep the team's "confirmedAt" honest: if this tap took the report
+      // below the confirmation threshold and the team hasn't confirmed it,
+      // drop the stale timestamp. (Done here, not in settle(), because
+      // settle() is shared with create().)
+      if (!result.row.confirmed_at && result.row.team_confirmed) {
+        // team-confirmed reports always have confirmed_at; nothing to do
+      } else if (result.row.confirmed_at && !facts(result.row, t).confirmed) {
+        db.prepare("UPDATE reports SET confirmed_at = NULL WHERE id = ?").run(r.id);
+      }
+
       limits.record("tap", who.device);
       limits.record("tap:ip", who.ip);
       announce(result.row, result.becameConfirmedOutage);
@@ -412,6 +422,14 @@ export function createReports({ db, limits, live, push, audit, photos, now }) {
       }
 
       const { row, becameConfirmedOutage } = settle(r.id, before);
+
+      // Same cleanup as vote(): if a team un-confirm (or a metoo toggle-off
+      // during this action) left the report unconfirmed, drop the stale
+      // confirmed_at. Done here, not in settle().
+      if (row.confirmed_at && !facts(row, t).confirmed) {
+        db.prepare("UPDATE reports SET confirmed_at = NULL WHERE id = ?").run(r.id);
+      }
+
       audit.log(user, "report." + action, {
         targetType: "report",
         targetId: r.id,
