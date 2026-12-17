@@ -228,7 +228,7 @@ window.EU_STRINGS = {
     kmr: "Taxekê an bajarekî hilbijêre",
     ar: "اختر حيًّا أو مدينة",
   },
-  "home.locate": { en: "Use my location", ckb: "شوێنی ئێستات بەکاربهێنە.", kmr: "Cihê xwe yê niha bi kar bîne.", ar: "ااستخدم موقعي الحالي. },
+  "home.locate": { en: "Use my location", ckb: "شوێنی ئێستات بەکاربهێنە.", kmr: "Cihê xwe yê niha bi kar bîne.", ar: "استخدم موقعي" },
   "home.locating": {
     en: "Finding you…",
     ckb: "شوێنەکەت دەدۆزینەوە…",
@@ -382,3 +382,39 @@ window.EU_STRINGS = {
     kmr: "Wek ku ji hevalekî re dinivîsî binivîse, bi soranî, kurmancî, erebî an îngilîzî. «⁨slaw, karaba haya?⁩» jî fêm dike. Bi heman zimanî bersiv dide.",
     ar: "اكتب كما تكتب لصديق، بالسورانية أو الكرمانجية أو العربية أو الإنجليزية. حتى لو كتبت «⁨slaw, karaba haya?⁩» سيفهمك، ويردّ عليك باللغة نفسها.",
   },
+   /* ---------- map ---------- */
+  "map.title": { en: "Map of reports", ckb: "نەخشەی ڕاپۆرتەکان", kmr: "Nexşeya raporan", ar: "خريطة البلاغات" },
+  "map.lead": {
+    en: "Each label is a neighbourhood. Black means people say there's no power or no water; white means other problems, and a ring means a planned cut. Zoom in to see the quiet ones.",
+    ckb: "هەر نیشانەیەک گەڕەکێکە. ڕەش واتە خەڵک دەڵێن کارەبا یان ئاو نییە؛ سپی واتە کێشەی تر، و بازنەیەک واتە بڕانی پلانکراو. زووم بکە بۆ بینینی ئەو گەڕەکانەی کێشەیان نییە.",
+    kmr: "Her nîşan taxek e. Reş tê wateya ku mirov dibêjin kehreba an av tune; spî tê wateya pirsgirêkên din, û xelekek tê wateya qutbûneke plankirî. Nêzîk bike da ku taxên bêdeng jî bibînî.",
+    ar: "كل اسم على الخريطة حيّ. الأسود يعني أن الناس يقولون إنه لا كهرباء أو لا ماء، والأبيض يعني مشاكل أخرى، والإطار يعني قطعًا مجدولًا. قرّب الخريطة لترى الأحياء الهادئة.",
+  },
+  "map.urgent": {
+    en: "Most urgent first",
+    ckb: "گرنگترین سەرەتا",
+    kmr: "Ya herî lezgîn pêşî",
+    ar: "الأكثر إلحاحًا أولًا",
+  },
+  "map.urgentLead": {
+    en: "No power or no water comes first, then the most people and the longest time. Tap one to see it on the map.",
+    ckb: "سەرەتا بێ کارەبا یان بێ ئاو، پاشان زۆرترین خەڵک و درێژترین کات. یەکێک دابگرە بۆ بینینی لەسەر نەخشە.",
+    kmr: "Pêşî bê kehreb an bê av, paşê herî zêde mirov û dema herî dirêj. Yekê bitikîne da ku li ser nexşeyê bibînî.",
+    ar: "أولًا بلا كهرباء أو بلا ماء، ثم الأكثر بلاغات والأطول مدة. اضغط على أحدها لتراه على الخريطة.",
+  },
+  "map.urgentNone": {
+    en: "No problems reported right now.",
+    ckb: "ئێستا هیچ کێشەیەک ڕاپۆرت نەکراوە.",
+    kmr: "Niha tu pirsgirêk nehatiye ragihandin.",
+    ar: "لا مشاكل مبلّغ عنها الآن.",
+  },
+  "map.started": { en: "started {time}", ckb: "دەستیپێکرد {time}", kmr: "dest pê kir {time}", ar: "بدأ {time}" },
+  "map.show": { en: "Show", ckb: "پیشاندان", kmr: "Nîşan bide", ar: "إظهار" },
+  "map.both": { en: "Both", ckb: "هەردووکیان", kmr: "Herdu", ar: "كلاهما" },
+  "map.offline": {
+    en: "The map couldn't load. It needs an internet connection, but the neighbourhood list works without it.",
+    ckb: "نەخشەکە نەکرایەوە. بۆ کردنەوەی پێویستی بە پەیوەندی ئینتەرنێت هەیە، بەڵام لیستی گەڕەکەکان بەبێ ئینتەرنێتیش بەردەستە.",
+    kmr: "Nexşe venebû. Ji bo vekirinê pêdivî bi girêdana înternetê heye, lê lîsteya taxan bê înternetê jî dixebite.",
+    ar: "تعذّر فتح الخريطة. يتطلب فتحها الاتصال بالإنترنت، لكن قائمة الأحياء تعمل أيضًا دون اتصال بالإنترنت.",
+  },
+  "map.open": { en: "Open {area}", ckb: "{area} بکەرەوە", kmr: "{area} veke", ar: "افتح {area}" },
