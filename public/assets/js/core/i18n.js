@@ -12,7 +12,7 @@
   const S = window.EU_STRINGS || {};
 
   const LANGS = ["en", "ckb", "kmr", "ar"];
-  const RTL = { ckb: true, ar: true };
+  const RTL = { ckb: true, kmr: true, ar: true };
   const KEY = "eu.lang";
   const listeners = [];
 
