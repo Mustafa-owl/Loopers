@@ -102,14 +102,41 @@
     renderGenerators(st);
 
     const reports = st.electricity.items.concat(st.water.items).sort((a, b) => b.last - a.last);
-    $("area-reports").innerHTML = reports.length
-      ? reports.map((r) => EU.reportRow(r, { noFixing: true })).join("")
-      : `<li class="empty">${EU.esc(EU.t("area.noReports"))}</li>`;
+    renderReports(reports);
 
     const link = $("area-report-link");
     link.href = "report.html?a=" + encodeURIComponent(slug);
     link.textContent = EU.t("area.report", { area: name });
     $("area-map-link").href = "map.html?a=" + encodeURIComponent(slug);
+  }
+
+  /* ---- reports: list + confirmation status ----
+     One report on its own is "not confirmed yet"; a second person's
+     "Me too" (or the team) flips it to confirmed. The server computes
+     `confirmed`; here we only display it. */
+  function renderReports(reports) {
+    const list = $("area-reports");
+    const status = $("area-reports-status");
+
+    if (!reports.length) {
+      list.innerHTML = `<li class="empty">${EU.esc(EU.t("area.noReports"))}</li>`;
+      if (status) status.textContent = "";
+      return;
+    }
+
+    // confirmed reports first, then most recent (keeps original order within each group)
+    const shown = reports.slice().sort((a, b) => Number(!!b.confirmed) - Number(!!a.confirmed) || b.last - a.last);
+    list.innerHTML = shown.map((r) => EU.reportRow(r, { noFixing: true })).join("");
+
+    if (status) {
+      const confirmedCount = reports.filter((r) => r.confirmed).length;
+      const unconfirmedCount = reports.length - confirmedCount;
+      const parts = [];
+      if (unconfirmedCount) parts.push(EU.t("unconfirmed.detail"));
+      if (confirmedCount) parts.push(EU.t("area.confirmed", { n: EU.num(confirmedCount) }));
+      // fall back to the raw key only if a translation is genuinely missing
+      status.textContent = parts.join(" · ");
+    }
   }
 
   /* ---- generators ----

@@ -33,6 +33,9 @@
   <!-- 2. what neighbours have said, with "Me too" / "Fine here" -->
   <section class="area-sec" aria-labelledby="reports-h">
     <h2 id="reports-h" data-i18n="area.reports">Reports in the last 24 hours</h2>
+    <!-- status line: "not confirmed yet" / "confirmed" / empty state.
+         Rendered by area.js; kept as a live region so screen readers hear it. -->
+    <p class="reports-status small muted" id="area-reports-status" role="status" aria-live="polite"></p>
     <ul class="reports" id="area-reports"></ul>
   </section>
 
