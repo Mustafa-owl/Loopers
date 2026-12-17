@@ -404,9 +404,9 @@ window.EU_STRINGS = {
   },
   "map.urgentNone": {
     en: "No problems reported right now.",
-    ckb: "ئێستا هیچ کێشەیەک ڕاپۆرت نەکراوە.",
-    kmr: "Niha tu pirsgirêk nehatiye ragihandin.",
-    ar: "لا مشاكل مبلّغ عنها الآن.",
+    ckb: "لە ئێستادا هیچ کێشەیەک تۆمار نەکراوە.",
+    kmr: "Niha tu pirsgirêk nehatine tomarkirin.",
+    ar: "لا توجد أي مشكلات مُبلّغ عنها حاليًا.",
   },
   "map.started": { en: "started {time}", ckb: "دەستیپێکرد {time}", kmr: "dest pê kir {time}", ar: "بدأ {time}" },
   "map.show": { en: "Show", ckb: "پیشاندان", kmr: "Nîşan bide", ar: "إظهار" },
