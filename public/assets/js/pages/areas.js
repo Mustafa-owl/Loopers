@@ -1,3 +1,4 @@
+
 /* © 2026 NorthPoint Tech. All rights reserved. */
 /* Neighbourhoods list: search + "only places with problems". */
 (function () {
@@ -6,6 +7,22 @@
   const $ = (id) => document.getElementById(id);
 
   const normalize = EU.normalize;
+  const SERVICES = ["both", "electricity", "water"];
+
+  function filterAreaRows(areas, query, only, service, statusFor) {
+    if (!SERVICES.includes(service)) throw new RangeError(`Unknown service filter: ${service}`);
+    return areas.filter((a) => {
+      if (query && !haystack(a).includes(query)) return false;
+      const status = statusFor(a);
+      const services = service === "both" ? ["electricity", "water"] : [service];
+      const bad = ["out", "trouble", "unconfirmed", "planned"];
+      const hasProblem = services.some((svc) => bad.includes(status[svc].state));
+      if (service !== "both" && !hasProblem) return false;
+      if (only && !hasProblem) return false;
+      return true;
+    });
+  }
+  EU.AreaFilters = { filterAreaRows, services: SERVICES.slice() };
 
   function haystack(a) {
     return normalize([a.name.en, a.name.ckb, a.name.kmr, a.name.ar].concat(a.alt || []).join(" | "));
@@ -18,16 +35,9 @@
   function render() {
     const q = normalize($("q").value);
     const only = $("only").checked;
+    const service = $("service-filter") ? $("service-filter").value : "both";
     const list = EU.Store.all();
-    const rows = EU.sortedAreas().filter((a) => {
-      if (q && !haystack(a).includes(q)) return false;
-      if (only) {
-        const st = EU.Store.areaStatus(a.slug, list);
-        const bad = ["out", "trouble", "unconfirmed"];
-        if (!bad.includes(st.electricity.state) && !bad.includes(st.water.state)) return false;
-      }
-      return true;
-    });
+    const rows = filterAreaRows(EU.sortedAreas(), q, only, service, (a) => EU.Store.areaStatus(a.slug, list));
 
     // Erbil's neighbourhoods, then the other cities, each under its own heading
     let group = null;
@@ -60,6 +70,7 @@
     if (q) $("q").value = q;
     $("q").addEventListener("input", render);
     $("only").addEventListener("change", render);
+    if ($("service-filter")) $("service-filter").addEventListener("change", render);
     render();
     EU.onLang(render);
     EU.Store.onChange(render);
