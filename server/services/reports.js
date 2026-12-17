@@ -336,7 +336,7 @@ export function createReports({ db, limits, live, push, audit, photos, now }) {
     mine(device) {
       return {
         sent: db
-          .prepare("SELECT id FROM reports WHERE created_by = ? AND last_activity_at > ?")
+          .prepare("SELECT ID FROM reports WHERE created_by = ? AND last_activity_at > ?")
           .pluck()
           .all(device, now() - RULES.keepFor),
         votes: Object.fromEntries(
