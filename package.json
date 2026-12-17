@@ -11,7 +11,7 @@
     "start": "node server/index.js",
     "dev": "node --watch-path=server --watch-path=views server/index.js",
     "test": "node --test test/*.test.js",
-    "test:quick": "SKIP_BROWSER=1 node --test test/*.test.js",
+    "test:quick": "node --test test/*.test.js",
     "seed": "node scripts/seed.js",
     "create-admin": "node scripts/create-admin.js",
     "words:apply": "node scripts/apply-words.js",
