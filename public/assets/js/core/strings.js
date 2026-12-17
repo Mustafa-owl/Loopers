@@ -474,9 +474,9 @@ window.EU_STRINGS = {
   },
   "area.report": {
     en: "Report a problem in {area}",
-    ckb: "کێشەیەک لە {area} ڕابگەیەنە",
-    kmr: "Pirsgirêkekê li {area} ragihîne",
-    ar: "بلّغ عن مشكلة في {area}",
+    ckb: "کێشەکانی ناوچەکەت ڕابگەیەنە.",
+    kmr: "Pirsgirêkên li devera xwe ragihîne",
+    ar: "أبلِغ عن المشكلات في منطقتك.",
   },
   "area.cuts": {
     en: "Planned cuts here",
