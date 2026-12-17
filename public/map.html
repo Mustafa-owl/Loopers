@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="en" dir="ltr" data-title="map.title">
 <head>
@@ -23,9 +24,16 @@
       <button type="button" data-f="electricity" aria-pressed="false" data-i18n="svc.electricity">Electricity</button>
       <button type="button" data-f="water" aria-pressed="false" data-i18n="svc.water">Water</button>
     </div>
+    <label class="sr-only" for="map-area-filter" data-i18n="areas.title">Neighbourhoods</label>
+    <select id="map-area-filter" class="field-search">
+      <option value="all" data-i18n="areas.title">Neighbourhoods</option>
+    </select>
   </div>
   <div class="map-split">
-    <div class="map-wrap"><div id="map"></div></div>
+    <div class="map-wrap">
+      <div id="map"></div>
+      <p class="empty" id="map-empty" role="status" aria-live="polite" hidden></p>
+    </div>
     <aside class="urgent" aria-labelledby="urgent-h">
       <h2 id="urgent-h" data-i18n="map.urgent">Most urgent first</h2>
       <p class="urgent__lead" data-i18n="map.urgentLead">No power or no water comes first, then the most people and the longest time.</p>
