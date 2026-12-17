@@ -48,8 +48,7 @@ window.EU_STRINGS = {
     ar: "وزارة الزراعة والموارد المائية",
   },
 
-
-   /* ---------- services, states ---------- */
+  /* ---------- services, states ---------- */
   "svc.electricity": { en: "Electricity", ckb: "کارەبا", kmr: "کارەبا", ar: "الكهرباء" },
   "svc.water": { en: "Water", ckb: "ئاو", kmr: "ئاڤ", ar: "الماء" },
   "state.out.electricity": { en: "No power", ckb: "کارەبا نییە", kmr: "کارەبا نینە", ar: "لا توجد كهرباء" },
@@ -228,7 +227,12 @@ window.EU_STRINGS = {
     kmr: "Taxekê an bajarekî hilbijêre",
     ar: "اختر حيًّا أو مدينة",
   },
-  "home.locate": { en: "Use my location", ckb: "شوێنی ئێستات بەکاربهێنە.", kmr: "Cihê xwe yê niha bi kar bîne.", ar: "استخدم موقعي" },
+  "home.locate": {
+    en: "Use my location",
+    ckb: "شوێنی ئێستات بەکاربهێنە.",
+    kmr: "Cihê xwe yê niha bi kar bîne.",
+    ar: "استخدم موقعي",
+  },
   "home.locating": {
     en: "Finding you…",
     ckb: "شوێنەکەت دەدۆزینەوە…",
@@ -382,7 +386,7 @@ window.EU_STRINGS = {
     kmr: "Wek ku ji hevalekî re dinivîsî binivîse, bi soranî, kurmancî, erebî an îngilîzî. «⁨slaw, karaba haya?⁩» jî fêm dike. Bi heman zimanî bersiv dide.",
     ar: "اكتب كما تكتب لصديق، بالسورانية أو الكرمانجية أو العربية أو الإنجليزية. حتى لو كتبت «⁨slaw, karaba haya?⁩» سيفهمك، ويردّ عليك باللغة نفسها.",
   },
-   /* ---------- map ---------- */
+  /* ---------- map ---------- */
   "map.title": { en: "Map of reports", ckb: "نەخشەی ڕاپۆرتەکان", kmr: "Nexşeya raporan", ar: "خريطة البلاغات" },
   "map.lead": {
     en: "Each label is a neighbourhood. Black means people say there's no power or no water; white means other problems, and a ring means a planned cut. Zoom in to see the quiet ones.",
@@ -419,7 +423,7 @@ window.EU_STRINGS = {
   },
   "map.open": { en: "Open {area}", ckb: "{area} بکەرەوە", kmr: "{area} veke", ar: "افتح {area}" },
 
-   /* ---------- neighbourhoods list ---------- */
+  /* ---------- neighbourhoods list ---------- */
   "areas.title": { en: "Neighbourhoods", ckb: "گەڕەکەکان", kmr: "Tax", ar: "الأحياء" },
   "areas.lead": {
     en: "Power, water and Runaki for every neighbourhood we cover. Tap one to see its reports.",
@@ -509,8 +513,7 @@ window.EU_STRINGS = {
   "area.resolved": { en: "Fixed", ckb: "چاککرا", kmr: "Hat çêkirin", ar: "تم الإصلاح" },
   "area.yours": { en: "Your report", ckb: "ڕاپۆرتەکەی تۆ", kmr: "Rapora te", ar: "بلاغك" },
 
-
-    /* ---------- report form ---------- */
+  /* ---------- report form ---------- */
   "report.title": { en: "Report a problem", ckb: "ڕاگەیاندنی کێشە", kmr: "ئاریشەیەکێ ڕاگەهێنە", ar: "بلّغ عن مشكلة" },
   "report.lead": {
     en: "It takes less than a minute. No name, no phone number, no account.",
@@ -634,7 +637,12 @@ window.EU_STRINGS = {
     kmr: "هاتە زێدەکرن. سوپاس.",
     ar: "تمت الإضافة. شكرًا.",
   },
-  "report.website": { en: "Leave this empty", ckb: "ئەمە بەتاڵ بهێڵەوە", kmr: "ئەڤێ ڤالا بهێلە", ar: "اترك هذا فارغًا" },
+  "report.website": {
+    en: "Leave this empty",
+    ckb: "ئەمە بەتاڵ بهێڵەوە",
+    kmr: "ئەڤێ ڤالا بهێلە",
+    ar: "اترك هذا فارغًا",
+  },
 
   "offline.note": {
     en: "You're offline, so this is the last information saved on your phone.",
