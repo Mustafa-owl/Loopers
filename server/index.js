@@ -61,7 +61,7 @@ const server = app.listen(config.port, config.host, () => {
    An exception that wasn't caught leaves the process in an unknown state,
    so it still exits and systemd or Docker starts it again. */
 process.on("unhandledRejection", (err) => {
-  console.error("[error] unhandled rejection:", err);
+  console.error("[error] unhandled rejection:", err)
   services.monitor.serverError(err, "unhandled rejection");
 });
 process.on("uncaughtException", (err) => {
