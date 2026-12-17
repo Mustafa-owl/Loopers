@@ -1,3 +1,4 @@
+
 /* © 2026 NorthPoint Tech. All rights reserved. */
 /* Map: one label per neighbourhood, drawn by the worst reported state
    (black = no power or no water, white = other problems, a ring = a
@@ -12,13 +13,27 @@
   const $ = (id) => document.querySelector(`[data-map-${id}]`) || document.getElementById(id);
   const mapEl = () => document.querySelector("[data-map]") || document.getElementById("map");
   const RANK = { out: 4, trouble: 3, planned: 2.5, unconfirmed: 2, back: 1, none: 0 };
+  const SERVICES = ["both", "electricity", "water"];
+
+  // Shared, side-effect-free filtering rules are exposed for the page tests.
+  function filterAreas(areas, service, areaSlug, hasReports) {
+    if (!SERVICES.includes(service)) throw new RangeError(`Unknown service filter: ${service}`);
+    if (!areaSlug || areaSlug === "all") return areas.slice();
+    const area = areas.find((item) => item.slug === areaSlug);
+    if (!area) throw new RangeError(`Unknown area filter: ${areaSlug}`);
+    const services = service === "both" ? ["electricity", "water"] : [service];
+    return services.some((svc) => hasReports(area, svc)) ? [area] : [];
+  }
+  EU.MapFilters = { filterAreas, services: SERVICES.slice() };
 
   let map,
     layer,
     tiles,
-    filter = "both";
-  // "?a=ankawa" focuses the full map page; the home page map always shows the whole city
+    filter = "both",
+    areaFilter = "all";
+  // The a parameter now selects the same area filter as the page control.
   const focus = document.querySelector("[data-map]") ? null : EU.param("a");
+  if (focus) areaFilter = focus;
 
   function stateFor(st) {
     if (filter === "electricity") return st.electricity.state;
@@ -113,12 +128,19 @@
     return `<span class="urgent__svc">${EU.esc(EU.t("svc." + w.svc))}</span><span class="urgent__state${w.state === "out" ? " is-off" : ""}">${EU.esc(what)}</span>`;
   }
 
+  function currentAreas(list) {
+    return filterAreas(EU.AREAS, filter, areaFilter, (a, svc) => {
+      const status = EU.Store.areaStatus(a.slug, list)[svc];
+      return (status.state !== "none" && status.state !== "back") || EU.Store.notices(a.slug, svc).some((n) => n.now);
+    });
+  }
+
   function renderUrgent() {
     const box = $("urgent");
     if (!box) return;
     const now = Date.now();
     const list = EU.Store.all();
-    const rows = EU.AREAS.map((a) => urgency(a, EU.Store.areaStatus(a.slug, list), now))
+    const rows = currentAreas(list).map((a) => urgency(a, EU.Store.areaStatus(a.slug, list), now))
       .filter(Boolean)
       .sort((x, y) => y.score - x.score);
     box.innerHTML = rows.length
@@ -215,7 +237,14 @@
     layer.clearLayers();
     placed.length = 0;
     const list = EU.Store.all();
-    for (const a of EU.AREAS) {
+    const areas = currentAreas(list);
+    const empty = $("map-empty");
+    if (empty) {
+      empty.hidden = areas.length > 0 || areaFilter === "all";
+      if (!areas.length && areaFilter !== "all") empty.textContent = EU.t("map.urgentNone");
+    }
+    Object.keys(markers).forEach((slug) => delete markers[slug]);
+    for (const a of areas) {
       const st = EU.Store.areaStatus(a.slug, list);
       const state = stateFor(st);
       const m = L.marker([a.lat, a.lng], {
@@ -344,6 +373,20 @@
         const b = e.target.closest("[data-go]");
         if (b) goTo(b.getAttribute("data-go"));
       });
+    const areaSelect = $("map-area-filter");
+    if (areaSelect) {
+      areaSelect.innerHTML = `<option value="all">${EU.esc(EU.t("areas.title"))}</option>` + EU.AREAS
+        .map((a) => `<option value="${EU.esc(a.slug)}">${EU.esc(EU.areaName(a))}</option>`)
+        .join("");
+      if (areaFilter !== "all" && EU.area(areaFilter)) areaSelect.value = areaFilter;
+      else areaFilter = "all";
+      areaSelect.addEventListener("change", () => {
+        areaFilter = areaSelect.value;
+        const selected = areaFilter !== "all" && EU.area(areaFilter);
+        if (selected && map) map.setView([selected.lat, selected.lng], 14);
+        draw();
+      });
+    }
     document.querySelectorAll("#map-filter [data-f], [data-map-filter] [data-f]").forEach((b) => {
       b.addEventListener("click", () => {
         filter = b.getAttribute("data-f");
