@@ -392,15 +392,15 @@ window.EU_STRINGS = {
   },
   "map.urgent": {
     en: "Most urgent first",
-    ckb: "گرنگترین سەرەتا",
-    kmr: "Ya herî lezgîn pêşî",
-    ar: "الأكثر إلحاحًا أولًا",
+    ckb: "گرنگترینەکان لە سەرەتا.",
+    kmr: "Yên herî girîng pêşî",
+    ar: "الأهم أولًا.",
   },
   "map.urgentLead": {
     en: "No power or no water comes first, then the most people and the longest time. Tap one to see it on the map.",
-    ckb: "سەرەتا بێ کارەبا یان بێ ئاو، پاشان زۆرترین خەڵک و درێژترین کات. یەکێک دابگرە بۆ بینینی لەسەر نەخشە.",
-    kmr: "Pêşî bê kehreb an bê av, paşê herî zêde mirov û dema herî dirêj. Yekê bitikîne da ku li ser nexşeyê bibînî.",
-    ar: "أولًا بلا كهرباء أو بلا ماء، ثم الأكثر بلاغات والأطول مدة. اضغط على أحدها لتراه على الخريطة.",
+    ckb: "سەرەتا کێشەکانی نەبوونی کارەبا یان ئاو، پاشان ئەو ناوچانەی کە زۆرترین هاوڵاتی و درێژترین ماوەی کاریگەرییان هەیە، پیشان دەدرێن. بۆ بینینی کێشەکە لەسەر نەخشە، یەکێکیان هەڵبژێرە.",
+    kmr: "Pêşî pirsgirêkên nebûna elektrîkê an avê, paşê wan deveran ên ku herî zêde welatî û dirêjtirîn dem bandor lê kiriye, tên nîşandan. Ji bo dîtina pirsgirêkê li ser nexşeyê, yekê hilbijêre.",
+    ar: "تُعرض أولًا مشكلات انقطاع الكهرباء أو المياه، ثم المناطق الأكثر تضررًا من حيث عدد السكان ومدة الانقطاع. اختر إحداها لعرضها على الخريطة.",
   },
   "map.urgentNone": {
     en: "No problems reported right now.",
