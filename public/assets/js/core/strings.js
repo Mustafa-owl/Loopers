@@ -359,4 +359,6 @@ window.EU_STRINGS = {
     en: "So neighbours tell each other",
     ckb: "بۆیە دراوسێکان بە یەکتر دەڵێن",
     kmr: "Ji ber vê cîran ji hev re dibêjin",
-    ar: "لذلك يُخبر الجيران بعضهم بعضًا
+    ar: "لذلك يُخبر الجيران بعضهم بعضًا",
+  },
+};
