@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { startTestApp } from "./helpers.js";
 
 let app;
@@ -123,7 +124,7 @@ test("one reviewer can't post more than 600 verdicts an hour", async () => {
 
 // words:apply, run on a copy of the three string files so other tests never see a half-edit
 function applyOnCopy() {
-  const root = path.join(path.dirname(new URL(import.meta.url).pathname), "..");
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "words-"));
   const rel = ["public/assets/js/core/strings.js", "public/assets/js/team/strings.js", "server/lib/messages.js"];
   for (const f of rel) {
