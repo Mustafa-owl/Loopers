@@ -1,4 +1,4 @@
-generators.sql -- Neighbourhood generators: the private ones people still pay for by the
+-- Neighbourhood generators: the private ones people still pay for by the
 -- ampere, and the ones kept as backup where Runaki has arrived. Public:
 -- everything except key_hash. The owner's phone is the business's own number,
 -- shown only when the team has the owner's agreement to show it.
@@ -34,4 +34,4 @@ CREATE TABLE generator_prices (
   set_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
   set_at      INTEGER NOT NULL,
   PRIMARY KEY (city, month)
-):
+);
