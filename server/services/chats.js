@@ -47,7 +47,7 @@ export function createChats({ db, limits, live, audit, now }) {
       .trim()
       .split(/\s+/)[0] || null;
 
-  function forResident(c, after = 0) {
+  async function forResident(c, after = 0) {
     return {
       ref: c.ref,
       service: c.service,
@@ -55,10 +55,9 @@ export function createChats({ db, limits, live, audit, now }) {
       status: c.status,
       lang: c.lang,
       closedBy: c.closed_by,
-      answeredBy: c.assigned_to ? firstName(userName.get(c.assigned_to)) : null,
-      online: live.teamOnline(c.service),
-      messages: messages
-        .all(c.id, after)
+      answeredBy: c.assigned_to ? firstName(await userName.get(c.assigned_to)) : null,
+      online: await live.teamOnline(c.service),
+      messages: (await messages.all(c.id, after))
         .filter((m) => m.sender !== "note")
         .map((m) => ({
           id: m.id,
@@ -70,11 +69,11 @@ export function createChats({ db, limits, live, audit, now }) {
     };
   }
 
-  function forTeam(c, { withMessages = false } = {}) {
-    const last = db
+  async function forTeam(c, { withMessages = false } = {}) {
+    const last = await db
       .prepare("SELECT sender, body, at FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1")
       .get(c.id);
-    const unread = db
+    const unread = await db
       .prepare("SELECT COUNT(*) FROM chat_messages WHERE chat_id = ? AND sender = 'resident' AND at > ?")
       .pluck()
       .get(c.id, c.team_seen_at || 0);
@@ -87,7 +86,7 @@ export function createChats({ db, limits, live, audit, now }) {
       lang: c.lang,
       status: c.status,
       assignedTo: c.assigned_to,
-      assignedName: c.assigned_to ? userName.get(c.assigned_to) : null,
+      assignedName: c.assigned_to ? await userName.get(c.assigned_to) : null,
       createdAt: c.created_at,
       lastAt: c.last_message_at,
       firstResponseAt: c.first_response_at,
@@ -97,9 +96,13 @@ export function createChats({ db, limits, live, audit, now }) {
       unread,
     };
     if (withMessages) {
-      out.messages = messages
-        .all(c.id, 0)
-        .map((m) => ({ id: m.id, at: m.at, from: m.sender, name: m.display_name, body: m.body }));
+      out.messages = (await messages.all(c.id, 0)).map((m) => ({
+        id: m.id,
+        at: m.at,
+        from: m.sender,
+        name: m.display_name,
+        body: m.body,
+      }));
     }
     return out;
   }
@@ -119,7 +122,7 @@ export function createChats({ db, limits, live, audit, now }) {
     return { sql: w.join(" AND "), args };
   }
 
-  const tell = (c) => live.publish("chat", { service: c.service, chat: c.id }, { chat: true });
+  const tell = async (c) => await live.publish("chat", { service: c.service, chat: c.id }, { chat: true });
 
   function text(raw) {
     const body = plainText(raw, CHAT_RULES.maxLength);
@@ -131,191 +134,202 @@ export function createChats({ db, limits, live, audit, now }) {
     /* ---------------- residents ---------------- */
 
     // Start a chat. `context` is what they asked the assistant, so they don't have to repeat it.
-    start(input, who) {
+    async start(input, who) {
       const service = SERVICES.includes(input.service) ? input.service : null;
       if (!service) throw badRequest("needService");
       const reason = REASONS.includes(input.reason) ? input.reason : "asked";
       const area = input.area && isArea(input.area) ? input.area : null;
       const lang = LANGS.includes(input.lang) ? input.lang : "en";
-      if (limits.count("chat:start", who.device, HOUR) >= CHAT_RULES.startsPerHour) throw tooMany("slowDown");
-      if (limits.count("chat:start:ip", who.ip, HOUR) >= CHAT_RULES.startsPerHour * 10) throw tooMany("slowDown");
+      if ((await limits.count("chat:start", who.device, HOUR)) >= CHAT_RULES.startsPerHour) throw tooMany("slowDown");
+      if ((await limits.count("chat:start:ip", who.ip, HOUR)) >= CHAT_RULES.startsPerHour * 10)
+        throw tooMany("slowDown");
       const first = text(input.message);
       const context = plainText(input.context, 300);
 
       const key = randomToken();
       const t = now();
       let id;
-      db.transaction(() => {
-        id = db
+      await db.transaction(async () => {
+        ({ id } = await db
           .prepare(
             `INSERT INTO chats (ref, key_hash, service, area, reason, lang, device_hash, ip_hash, created_at, last_message_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
           )
-          .run(newRef(), sha256(key), service, area, reason, lang, who.device, who.ip, t, t).lastInsertRowid;
-        if (context && context !== first) insertMessage.run(id, t, "note", null, context);
-        insertMessage.run(id, t, "resident", null, first);
+          .get(newRef(), sha256(key), service, area, reason, lang, who.device, who.ip, t, t));
+        if (context && context !== first) await insertMessage.run(id, t, "note", null, context);
+        await insertMessage.run(id, t, "resident", null, first);
       })();
-      limits.record("chat:start", who.device);
-      limits.record("chat:start:ip", who.ip);
-      const c = byId.get(id);
-      tell(c);
-      return { key, chat: forResident(c) };
+      await limits.record("chat:start", who.device);
+      await limits.record("chat:start:ip", who.ip);
+      const c = await byId.get(id);
+      await tell(c);
+      return { key, chat: await forResident(c) };
     },
 
     // The chat this browser holds, or null. `after` = the last message id it has.
-    mine(key, after = 0) {
+    async mine(key, after = 0) {
       if (!key) return null;
-      const c = byKey.get(sha256(key));
+      const c = await byKey.get(sha256(key));
       if (!c) return null;
       if (c.status === "closed" && now() - c.closed_at > DAY) return null; // a day later it's gone from their side
-      return forResident(c, Number(after) || 0);
+      return await forResident(c, Number(after) || 0);
     },
 
     // The chat row for a live connection, or null
-    rowForKey(key) {
-      return key ? byKey.get(sha256(key)) || null : null;
+    async rowForKey(key) {
+      return key ? (await byKey.get(sha256(key))) || null : null;
     },
 
-    residentSays(key, raw) {
-      const c = key && byKey.get(sha256(key));
+    async residentSays(key, raw) {
+      const c = key && (await byKey.get(sha256(key)));
       if (!c) throw notFound();
       if (c.status === "closed") throw forbidden("chatClosed");
-      if (limits.count("chat:msg", String(c.id), 10 * MINUTE) >= CHAT_RULES.messagesPer10Min) throw tooMany("slowDown");
+      if ((await limits.count("chat:msg", String(c.id), 10 * MINUTE)) >= CHAT_RULES.messagesPer10Min)
+        throw tooMany("slowDown");
       const body = text(raw);
       const t = now();
-      insertMessage.run(c.id, t, "resident", null, body);
-      db.prepare("UPDATE chats SET last_message_at = ? WHERE id = ?").run(t, c.id);
-      limits.record("chat:msg", String(c.id));
-      tell(c);
-      return forResident(byId.get(c.id));
+      await insertMessage.run(c.id, t, "resident", null, body);
+      await db.prepare("UPDATE chats SET last_message_at = ? WHERE id = ?").run(t, c.id);
+      await limits.record("chat:msg", String(c.id));
+      await tell(c);
+      return await forResident(await byId.get(c.id));
     },
 
-    residentEnds(key) {
-      const c = key && byKey.get(sha256(key));
+    async residentEnds(key) {
+      const c = key && (await byKey.get(sha256(key)));
       if (!c) throw notFound();
       if (c.status !== "closed") {
-        db.prepare("UPDATE chats SET status = 'closed', closed_at = ?, closed_by = 'resident' WHERE id = ?").run(
-          now(),
-          c.id,
-        );
-        tell(c);
+        await db
+          .prepare("UPDATE chats SET status = 'closed', closed_at = ?, closed_by = 'resident' WHERE id = ?")
+          .run(now(), c.id);
+        await tell(c);
       }
-      return forResident(byId.get(c.id));
+      return await forResident(await byId.get(c.id));
     },
 
     /* ---------------- the team ---------------- */
 
     // 50 at a time, waiting ones first; count() says how many in all
-    list(user, { status = "active", service = null, offset = 0 } = {}) {
+    async list(user, { status = "active", service = null, offset = 0 } = {}) {
       const { sql, args } = chatWhere(user, status, service);
-      return db
-        .prepare(
-          `SELECT * FROM chats WHERE ${sql} ORDER BY status = 'waiting' DESC, last_message_at DESC LIMIT 50 OFFSET ?`,
-        )
-        .all(...args, offset)
-        .map((c) => forTeam(c));
+      const rows = (
+        await db
+          .prepare(
+            `SELECT * FROM chats WHERE ${sql} ORDER BY status = 'waiting' DESC, last_message_at DESC LIMIT 50 OFFSET ?`,
+          )
+          .all(...args, offset)
+      );
+      return Promise.all(rows.map((c) => forTeam(c)));
     },
-    count(user, { status = "active", service = null } = {}) {
+    async count(user, { status = "active", service = null } = {}) {
       const { sql, args } = chatWhere(user, status, service);
-      return db
+      return await db
         .prepare(`SELECT COUNT(*) FROM chats WHERE ${sql}`)
         .pluck()
         .get(...args);
     },
 
-    counts(user, service = null) {
+    async counts(user, service = null) {
       const svc = user.role === "admin" ? service : user.service;
-      const row = db
+      const row = await db
         .prepare(
-          `SELECT SUM(status = 'waiting') AS waiting, SUM(status = 'open') AS open FROM chats WHERE status != 'closed' ${svc ? "AND service = ?" : ""}`,
+          `SELECT COUNT(*) FILTER (WHERE status = 'waiting') AS waiting, COUNT(*) FILTER (WHERE status = 'open') AS open FROM chats WHERE status != 'closed' ${svc ? "AND service = ?" : ""}`,
         )
         .get(...(svc ? [svc] : []));
       return { waiting: row.waiting || 0, open: row.open || 0 };
     },
 
-    open(user, id) {
-      const c = byId.get(Number(id));
+    async open(user, id) {
+      const c = await byId.get(Number(id));
       if (!c) throw notFound();
       teamCan(user, c);
       if (!c.team_seen_at)
-        audit.log(user, "chat.view", {
+        await audit.log(user, "chat.view", {
           targetType: "chat",
           targetId: c.id,
           service: c.service,
           detail: { ref: c.ref },
         });
-      db.prepare("UPDATE chats SET team_seen_at = ? WHERE id = ?").run(now(), c.id);
-      return forTeam(byId.get(c.id), { withMessages: true });
+      await db.prepare("UPDATE chats SET team_seen_at = ? WHERE id = ?").run(now(), c.id);
+      return await forTeam(await byId.get(c.id), { withMessages: true });
     },
 
     // A reply. The first one takes the chat: it's theirs from then on, unless someone else takes it over.
-    teamSays(user, id, raw) {
-      const c = byId.get(Number(id));
+    async teamSays(user, id, raw) {
+      const c = await byId.get(Number(id));
       if (!c) throw notFound();
       teamCan(user, c);
       if (c.status === "closed") throw forbidden("chatClosed");
       const body = text(raw);
       const t = now();
-      insertMessage.run(c.id, t, "team", user.id, body);
-      db.prepare(
-        `UPDATE chats SET status = 'open', last_message_at = ?, team_seen_at = ?, assigned_to = COALESCE(assigned_to, ?),
+      await insertMessage.run(c.id, t, "team", user.id, body);
+      await db
+        .prepare(
+          `UPDATE chats SET status = 'open', last_message_at = ?, team_seen_at = ?, assigned_to = COALESCE(assigned_to, ?),
         first_response_at = COALESCE(first_response_at, ?) WHERE id = ?`,
-      ).run(t, t, user.id, t, c.id);
+        )
+        .run(t, t, user.id, t, c.id);
       if (!c.first_response_at)
-        audit.log(user, "chat.answer", {
+        await audit.log(user, "chat.answer", {
           targetType: "chat",
           targetId: c.id,
           service: c.service,
           detail: { ref: c.ref },
         });
-      tell(c);
-      return forTeam(byId.get(c.id), { withMessages: true });
+      await tell(c);
+      return await forTeam(await byId.get(c.id), { withMessages: true });
     },
 
-    take(user, id) {
-      const c = byId.get(Number(id));
+    async take(user, id) {
+      const c = await byId.get(Number(id));
       if (!c) throw notFound();
       teamCan(user, c);
-      db.prepare("UPDATE chats SET assigned_to = ? WHERE id = ?").run(user.id, c.id);
-      audit.log(user, "chat.take", { targetType: "chat", targetId: c.id, service: c.service, detail: { ref: c.ref } });
-      tell(c);
-      return forTeam(byId.get(c.id), { withMessages: true });
+      await db.prepare("UPDATE chats SET assigned_to = ? WHERE id = ?").run(user.id, c.id);
+      await audit.log(user, "chat.take", {
+        targetType: "chat",
+        targetId: c.id,
+        service: c.service,
+        detail: { ref: c.ref },
+      });
+      await tell(c);
+      return await forTeam(await byId.get(c.id), { withMessages: true });
     },
 
-    close(user, id) {
-      const c = byId.get(Number(id));
+    async close(user, id) {
+      const c = await byId.get(Number(id));
       if (!c) throw notFound();
       teamCan(user, c);
       if (c.status !== "closed") {
-        db.prepare("UPDATE chats SET status = 'closed', closed_at = ?, closed_by = 'team' WHERE id = ?").run(
-          now(),
-          c.id,
-        );
-        audit.log(user, "chat.close", {
+        await db
+          .prepare("UPDATE chats SET status = 'closed', closed_at = ?, closed_by = 'team' WHERE id = ?")
+          .run(now(), c.id);
+        await audit.log(user, "chat.close", {
           targetType: "chat",
           targetId: c.id,
           service: c.service,
           detail: { ref: c.ref },
         });
-        tell(c);
+        await tell(c);
       }
-      return forTeam(byId.get(c.id), { withMessages: true });
+      return await forTeam(await byId.get(c.id), { withMessages: true });
     },
 
     /* ---------------- housekeeping ---------------- */
 
-    prune() {
+    async prune() {
       const t = now();
-      const idle = db
+      const idle = await db
         .prepare("SELECT id, service FROM chats WHERE status != 'closed' AND last_message_at < ?")
         .all(t - CHAT_RULES.idleClose);
       for (const c of idle) {
-        db.prepare("UPDATE chats SET status = 'closed', closed_at = ?, closed_by = 'idle' WHERE id = ?").run(t, c.id);
-        live.publish("chat", { service: c.service, chat: c.id }, { chat: true });
+        await db
+          .prepare("UPDATE chats SET status = 'closed', closed_at = ?, closed_by = 'idle' WHERE id = ?")
+          .run(t, c.id);
+        await live.publish("chat", { service: c.service, chat: c.id }, { chat: true });
       }
-      const gone = db
-        .prepare("DELETE FROM chats WHERE status = 'closed' AND closed_at < ?")
-        .run(t - CHAT_RULES.keepClosed).changes;
+      const gone = (
+        await db.prepare("DELETE FROM chats WHERE status = 'closed' AND closed_at < ?").run(t - CHAT_RULES.keepClosed)
+      ).changes;
       return { closed: idle.length, deleted: gone };
     },
   };

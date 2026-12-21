@@ -44,7 +44,7 @@ test("a reviewer's link opens their language, and only the hash of it is kept", 
     assert.ok(k.startsWith("alert."));
     assert.deepEqual(Object.keys(v).sort(), ["ckb", "en"], "only English and their language");
   }
-  const stored = app.db.prepare("SELECT key_hash FROM word_reviewers WHERE name = 'Shno'").get();
+  const stored = await app.db.prepare("SELECT key_hash FROM word_reviewers WHERE name = 'Shno'").get();
   assert.notEqual(stored.key_hash, link);
   assert.equal((await app.client().post("/api/words/mine", { link: "x".repeat(32) })).status, 404);
   assert.equal((await app.client().post("/api/words/mine", {})).status, 404);
@@ -113,9 +113,9 @@ test("a new link stops the old one, and ending it stops both", async () => {
 
 test("one reviewer can't post more than 600 verdicts an hour", async () => {
   const { link } = await reviewer("Busy", "ckb");
-  const row = app.db.prepare("SELECT id FROM word_reviewers WHERE name = 'Busy'").get();
+  const row = await app.db.prepare("SELECT id FROM word_reviewers WHERE name = 'Busy'").get();
   const stmt = app.db.prepare("INSERT INTO rate_events (bucket, who, at) VALUES ('words', ?, ?)");
-  for (let i = 0; i < 600; i++) stmt.run(String(row.id), app.clock.t);
+  for (let i = 0; i < 600; i++) await stmt.run(String(row.id), app.clock.t);
   const late = await app
     .client()
     .post("/api/words/review", { link, item: { key: "wd.title", verdict: "ok", seen: "" } });

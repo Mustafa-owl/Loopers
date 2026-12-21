@@ -8,8 +8,8 @@ export function createAudit({ db, now }) {
     VALUES (@at, @userId, @username, @action, @targetType, @targetId, @service, @detail)`);
 
   return {
-    log(user, action, { targetType = null, targetId = null, service = null, detail = null } = {}) {
-      insert.run({
+    async log(user, action, { targetType = null, targetId = null, service = null, detail = null } = {}) {
+      await insert.run({
         at: now(),
         userId: user ? user.id : null,
         username: user ? user.username : null,
@@ -23,7 +23,7 @@ export function createAudit({ db, now }) {
 
     /* Newest first. Supervisors only see their own service; admins see
        everything, including sign-ins and changes to accounts. */
-    list({ service = null, before = null, limit = 50, userId = null } = {}) {
+    async list({ service = null, before = null, limit = 50, userId = null } = {}) {
       const where = [];
       const args = {};
       if (service) {
@@ -40,7 +40,7 @@ export function createAudit({ db, now }) {
         where.push("user_id = @userId");
         args.userId = userId;
       }
-      const rows = db
+      const rows = await db
         .prepare(
           `SELECT * FROM audit_log ${where.length ? "WHERE " + where.join(" AND ") : ""}
         ORDER BY id DESC LIMIT ${Math.min(200, Math.max(1, limit))}`,
@@ -59,8 +59,8 @@ export function createAudit({ db, now }) {
       }));
     },
 
-    prune(olderThanMs) {
-      return db.prepare("DELETE FROM audit_log WHERE at < ?").run(now() - olderThanMs).changes;
+    async prune(olderThanMs) {
+      return (await db.prepare("DELETE FROM audit_log WHERE at < ?").run(now() - olderThanMs)).changes;
     },
   };
 }

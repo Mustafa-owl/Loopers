@@ -100,43 +100,45 @@ export function createSms({ db, config, limits, now, send = null }) {
     throw new Error("no provider");
   }
 
-  const sentToday = (phone) =>
-    db
+  const sentToday = async (phone) =>
+    await db
       .prepare("SELECT COUNT(*) FROM sms_sent WHERE phone = ? AND at > ?")
       .pluck()
       .get(phone, now() - DAY);
   async function alert(sub, text, kind) {
-    if (sentToday(sub.phone) >= SMS_RULES.perDay) return false;
+    if ((await sentToday(sub.phone)) >= SMS_RULES.perDay) return false;
     try {
       await deliver(sub.phone, sub.channel, text + "\n" + say("stop", sub.lang, { stop: stopLink(sub.stop_key) }));
-      db.prepare("INSERT INTO sms_sent (phone, at, kind) VALUES (?, ?, ?)").run(sub.phone, now(), kind);
-      db.prepare("UPDATE sms_subscriptions SET last_sent_at = ?, failures = 0 WHERE id = ?").run(now(), sub.id);
+      await db.prepare("INSERT INTO sms_sent (phone, at, kind) VALUES (?, ?, ?)").run(sub.phone, now(), kind);
+      await db.prepare("UPDATE sms_subscriptions SET last_sent_at = ?, failures = 0 WHERE id = ?").run(now(), sub.id);
       return true;
     } catch (e) {
-      db.prepare("UPDATE sms_subscriptions SET failures = failures + 1 WHERE id = ?").run(sub.id);
+      await db.prepare("UPDATE sms_subscriptions SET failures = failures + 1 WHERE id = ?").run(sub.id);
       return false;
     }
   }
-  function audience(service, areas) {
-    return db
-      .prepare("SELECT * FROM sms_subscriptions WHERE verified_at IS NOT NULL AND failures < 5")
-      .all()
-      .filter((s) => fromJson(s.services, []).includes(service) && fromJson(s.areas, []).some((a) => covers(areas, a)));
+  async function audience(service, areas) {
+    return (
+      await db.prepare("SELECT * FROM sms_subscriptions WHERE verified_at IS NOT NULL AND failures < 5").all()
+    ).filter((s) => fromJson(s.services, []).includes(service) && fromJson(s.areas, []).some((a) => covers(areas, a)));
   }
   // the same alert goes out once in 3 hours, like push
-  function claim(key) {
+  async function claim(key) {
     const t = now();
-    const prev = db.prepare("SELECT sent_at FROM alerts_sent WHERE key = ?").pluck().get(key);
+    const prev = await db.prepare("SELECT sent_at FROM alerts_sent WHERE key = ?").pluck().get(key);
     if (prev && t - prev < 3 * HOUR) return false;
-    db.prepare(
-      "INSERT INTO alerts_sent (key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET sent_at = excluded.sent_at",
-    ).run(key, t);
+    await db
+      .prepare(
+        "INSERT INTO alerts_sent (key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET sent_at = excluded.sent_at",
+      )
+      .run(key, t);
     return true;
   }
 
   return {
     info: () => ({ enabled: enabled(), channels }),
-    count: () => db.prepare("SELECT COUNT(*) FROM sms_subscriptions WHERE verified_at IS NOT NULL").pluck().get(),
+    count: async () =>
+      await db.prepare("SELECT COUNT(*) FROM sms_subscriptions WHERE verified_at IS NOT NULL").pluck().get(),
 
     // Step 1: a number and what to follow; we text a code
     async start(input, who) {
@@ -150,46 +152,50 @@ export function createSms({ db, config, limits, now, send = null }) {
       const channel = channels.includes(input.channel) ? input.channel : channels[0];
       const lang = LANGS.includes(input.lang) ? input.lang : "en";
       if (
-        limits.count("sms:start", who.device, HOUR) >= SMS_RULES.startsPerHour ||
-        limits.count("sms:start:ip", who.ip, HOUR) >= SMS_RULES.startsPerHour * 5 ||
-        limits.count("sms:number", phone, DAY) >= SMS_RULES.startsPerNumberPerDay
+        (await limits.count("sms:start", who.device, HOUR)) >= SMS_RULES.startsPerHour ||
+        (await limits.count("sms:start:ip", who.ip, HOUR)) >= SMS_RULES.startsPerHour * 5 ||
+        (await limits.count("sms:number", phone, DAY)) >= SMS_RULES.startsPerNumberPerDay
       )
         throw tooMany("slowDown");
       const code = String(randomInt(100000, 1000000));
       const t = now();
-      const row = db.prepare("SELECT * FROM sms_subscriptions WHERE phone = ?").get(phone);
+      const row = await db.prepare("SELECT * FROM sms_subscriptions WHERE phone = ?").get(phone);
       if (row) {
         // what to follow changes only once the code proves the number is theirs
-        db.prepare(
-          "UPDATE sms_subscriptions SET code_hash = ?, code_expires = ?, code_tries = 0, channel = ?, lang = ?, pending_areas = ?, pending_services = ? WHERE id = ?",
-        ).run(
-          sha256(phone + ":" + code),
-          t + SMS_RULES.codeMinutes * MINUTE,
-          channel,
-          lang,
-          JSON.stringify(areas),
-          JSON.stringify(services),
-          row.id,
-        );
+        await db
+          .prepare(
+            "UPDATE sms_subscriptions SET code_hash = ?, code_expires = ?, code_tries = 0, channel = ?, lang = ?, pending_areas = ?, pending_services = ? WHERE id = ?",
+          )
+          .run(
+            sha256(phone + ":" + code),
+            t + SMS_RULES.codeMinutes * MINUTE,
+            channel,
+            lang,
+            JSON.stringify(areas),
+            JSON.stringify(services),
+            row.id,
+          );
       } else {
-        db.prepare(
-          `INSERT INTO sms_subscriptions (phone, channel, areas, services, pending_areas, pending_services, lang, code_hash, code_expires, stop_key, created_at)
+        await db
+          .prepare(
+            `INSERT INTO sms_subscriptions (phone, channel, areas, services, pending_areas, pending_services, lang, code_hash, code_expires, stop_key, created_at)
           VALUES (?, ?, '[]', '[]', ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          phone,
-          channel,
-          JSON.stringify(areas),
-          JSON.stringify(services),
-          lang,
-          sha256(phone + ":" + code),
-          t + SMS_RULES.codeMinutes * MINUTE,
-          randomToken(16),
-          t,
-        );
+          )
+          .run(
+            phone,
+            channel,
+            JSON.stringify(areas),
+            JSON.stringify(services),
+            lang,
+            sha256(phone + ":" + code),
+            t + SMS_RULES.codeMinutes * MINUTE,
+            randomToken(16),
+            t,
+          );
       }
-      limits.record("sms:start", who.device);
-      limits.record("sms:start:ip", who.ip);
-      limits.record("sms:number", phone);
+      await limits.record("sms:start", who.device);
+      await limits.record("sms:start:ip", who.ip);
+      await limits.record("sms:number", phone);
       await deliver(phone, channel, say("code", lang, { code }));
       return { sent: true, channel };
     },
@@ -198,7 +204,7 @@ export function createSms({ db, config, limits, now, send = null }) {
     async confirm(input) {
       if (!enabled()) throw notFound("smsOff");
       const phone = cleanPhone(input.phone);
-      const row = phone && db.prepare("SELECT * FROM sms_subscriptions WHERE phone = ?").get(phone);
+      const row = phone && (await db.prepare("SELECT * FROM sms_subscriptions WHERE phone = ?").get(phone));
       if (!row || !row.code_hash) throw badRequest("badCode");
       if (row.code_expires < now()) throw badRequest("codeExpired");
       if (row.code_tries >= SMS_RULES.codeTries) throw tooMany("slowDown");
@@ -206,32 +212,36 @@ export function createSms({ db, config, limits, now, send = null }) {
         .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
         .replace(/\D/g, "");
       if (sha256(phone + ":" + code) !== row.code_hash) {
-        db.prepare("UPDATE sms_subscriptions SET code_tries = code_tries + 1 WHERE id = ?").run(row.id);
+        await db.prepare("UPDATE sms_subscriptions SET code_tries = code_tries + 1 WHERE id = ?").run(row.id);
         throw badRequest("badCode");
       }
       const wanted = {
         areas: fromJson(row.pending_areas, null) || fromJson(row.areas, []),
         services: fromJson(row.pending_services, null) || fromJson(row.services, []),
       };
-      db.prepare(
-        `UPDATE sms_subscriptions SET verified_at = COALESCE(verified_at, ?), code_hash = NULL, code_expires = NULL, code_tries = 0,
+      await db
+        .prepare(
+          `UPDATE sms_subscriptions SET verified_at = COALESCE(verified_at, ?), code_hash = NULL, code_expires = NULL, code_tries = 0,
         areas = ?, services = ?, pending_areas = NULL, pending_services = NULL, failures = 0 WHERE id = ?`,
-      ).run(now(), JSON.stringify(wanted.areas), JSON.stringify(wanted.services), row.id);
-      const sub = db.prepare("SELECT * FROM sms_subscriptions WHERE id = ?").get(row.id);
-      await alert(sub, say("on", sub.lang, { area: areasText(wanted.areas, sub.lang) }), "welcome").catch(() => {});
+        )
+        .run(now(), JSON.stringify(wanted.areas), JSON.stringify(wanted.services), row.id);
+      const sub = await db.prepare("SELECT * FROM sms_subscriptions WHERE id = ?").get(row.id);
+      await await alert(sub, say("on", sub.lang, { area: areasText(wanted.areas, sub.lang) }), "welcome").catch(
+        () => {},
+      );
       return { on: true, areas: wanted.areas, services: wanted.services };
     },
 
     // The stop link: the number is forgotten completely
-    stop(key) {
-      const n = db.prepare("DELETE FROM sms_subscriptions WHERE stop_key = ?").run(String(key || "")).changes;
+    async stop(key) {
+      const n = (await db.prepare("DELETE FROM sms_subscriptions WHERE stop_key = ?").run(String(key || ""))).changes;
       return { stopped: n > 0 };
     },
 
     async outage(report) {
-      if (!enabled() || !claim(`sms:out:${report.service}:${report.area}`)) return 0;
+      if (!enabled() || !(await claim(`sms:out:${report.service}:${report.area}`))) return 0;
       let n = 0;
-      for (const s of audience(report.service, [report.area])) {
+      for (const s of await audience(report.service, [report.area])) {
         const text =
           message("out." + report.service, s.lang, { area: areasText([report.area], s.lang) }) +
           ". " +
@@ -243,9 +253,9 @@ export function createSms({ db, config, limits, now, send = null }) {
     },
 
     async plannedCut(notice) {
-      if (!enabled() || !claim(`sms:cut:${notice.id}`)) return 0;
+      if (!enabled() || !(await claim(`sms:cut:${notice.id}`))) return 0;
       let n = 0;
-      for (const s of audience(notice.service, notice.areas)) {
+      for (const s of await audience(notice.service, notice.areas)) {
         const mine = notice.areas.includes("all")
           ? ["all"]
           : notice.areas.filter((a) => fromJson(s.areas, []).includes(a));
@@ -264,7 +274,7 @@ export function createSms({ db, config, limits, now, send = null }) {
     async broadcast(popup) {
       if (!enabled()) return 0;
       let n = 0;
-      for (const s of db
+      for (const s of await db
         .prepare("SELECT * FROM sms_subscriptions WHERE verified_at IS NOT NULL AND failures < 5")
         .all()) {
         const t =
@@ -275,12 +285,13 @@ export function createSms({ db, config, limits, now, send = null }) {
       return n;
     },
 
-    prune() {
+    async prune() {
       const t = now();
-      db.prepare("DELETE FROM sms_sent WHERE at < ?").run(t - 2 * DAY);
+      await db.prepare("DELETE FROM sms_sent WHERE at < ?").run(t - 2 * DAY);
       // a number that never typed its code is forgotten after a day
-      return db.prepare("DELETE FROM sms_subscriptions WHERE verified_at IS NULL AND created_at < ?").run(t - DAY)
-        .changes;
+      return (
+        await db.prepare("DELETE FROM sms_subscriptions WHERE verified_at IS NULL AND created_at < ?").run(t - DAY)
+      ).changes;
     },
   };
 }

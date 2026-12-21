@@ -24,7 +24,7 @@ test("health says which version is running, and 503 with the reason when somethi
   const late = await c.get("/api/health");
   assert.equal(late.status, 503);
   assert.deepEqual(late.body.problems, ["housekeeping"]);
-  app.services.monitor.tidied(true);
+  await app.services.monitor.tidied(true);
   assert.equal((await c.get("/api/health")).status, 200);
 });
 
@@ -38,7 +38,7 @@ test("a script error from a resident's page is kept once, with a count, without 
   };
   assert.equal((await c.post("/api/errors", err)).status, 204);
   assert.equal((await c.post("/api/errors", err)).status, 204);
-  const rows = app.services.monitor.recentErrors().filter((e) => e.source === "browser");
+  const rows = (await app.services.monitor.recentErrors()).filter((e) => e.source === "browser");
   assert.equal(rows.length, 1);
   assert.equal(rows[0].count, 2);
   assert.equal(rows[0].place, "/area.html /assets/js/pages/area.js:42");
@@ -47,7 +47,7 @@ test("a script error from a resident's page is kept once, with a count, without 
 test("one browser can send at most 10 errors an hour", async () => {
   const c = app.client();
   for (let i = 0; i < 15; i++) await c.post("/api/errors", { message: "boom " + i, page: "/" });
-  const mine = app.services.monitor.recentErrors().filter((e) => e.message.startsWith("boom "));
+  const mine = (await app.services.monitor.recentErrors()).filter((e) => e.message.startsWith("boom "));
   assert.equal(mine.length, 10);
 });
 
@@ -79,7 +79,7 @@ test("an unexpected server error is answered as 'server' and shows on the System
   app.services.reports.listPublic = real;
   assert.equal(res.status, 500);
   assert.equal(res.body.reason, "server");
-  const e = app.services.monitor.recentErrors().find((x) => x.message === "disk on fire");
+  const e = (await app.services.monitor.recentErrors()).find((x) => x.message === "disk on fire");
   assert.ok(e);
   assert.equal(e.source, "server");
   assert.equal(e.place, "GET /api/state");

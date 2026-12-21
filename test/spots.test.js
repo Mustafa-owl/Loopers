@@ -46,8 +46,8 @@ test("a shared spot reaches the team, not the public, and goes after 7 days", as
   assert.equal(pub.spots, undefined, "residents never see anyone's spot");
 
   app.advance(8 * 24 * HOUR);
-  app.services.reports.prune();
-  assert.equal(app.db.prepare("SELECT COUNT(*) AS n FROM report_spots").get().n, 0);
+  await app.services.reports.prune();
+  assert.equal((await app.db.prepare("SELECT COUNT(*) AS n FROM report_spots").get()).n, 0);
 });
 
 test("a generator's spot: the owner from their phone, the team too; nonsense refused", async () => {

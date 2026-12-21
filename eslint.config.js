@@ -15,7 +15,7 @@ export default [
   },
   // The server, the scripts and the tests run in Node
   {
-    files: ["server/**/*.js", "scripts/**/*.js", "test/**/*.js", "eslint.config.js"],
+    files: ["server/**/*.js", "netlify/**/*.mjs", "scripts/**/*.js", "test/**/*.js", "eslint.config.js"],
     languageOptions: { ecmaVersion: 2023, sourceType: "module", globals: globals.node },
   },
   // The public pages are plain scripts sharing one global, window.EU

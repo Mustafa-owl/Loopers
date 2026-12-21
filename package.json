@@ -5,7 +5,7 @@
   "description": "Erbil Utilities: neighbours sharing power cuts and water problems. © 2026 NorthPoint Tech. All rights reserved.",
   "type": "module",
   "engines": {
-    "node": ">=20.12"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "start": "node server/index.js",
@@ -26,12 +26,17 @@
     "build:maps": "node scripts/build-maps.js"
   },
   "dependencies": {
+    "@netlify/blobs": "^11.1.15",
+    "@netlify/database": "^2.0.6",
+    "@netlify/functions": "^7.1.1",
+    "@netlify/server": "^0.2.4",
     "better-sqlite3": "^12.4.1",
     "compression": "^1.8.1",
     "express": "^5.1.0",
     "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.2.17",
     "@eslint/js": "^9.15.0",
     "@mapbox/mapbox-gl-rtl-text": "^0.2.3",
     "@protomaps/basemaps": "5.7.2",

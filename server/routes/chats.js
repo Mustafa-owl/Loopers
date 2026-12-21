@@ -23,33 +23,33 @@ export function chatRoutes(s) {
   r.use(sameSiteOnly);
   const key = (req) => readCookie(req, CHAT_COOKIE);
 
-  r.get("/online", (req, res) => {
+  r.get("/online", async (req, res) => {
     const service = req.query.service === "water" ? "water" : "electricity";
-    res.set("cache-control", "no-store").json({ ok: true, online: s.live.teamOnline(service) > 0 });
+    res.set("cache-control", "no-store").json({ ok: true, online: (await s.live.teamOnline(service)) > 0 });
   });
 
-  r.post("/", (req, res) => {
-    const { key: k, chat } = s.chats.start(req.body, req.who);
+  r.post("/", async (req, res) => {
+    const { key: k, chat } = await s.chats.start(req.body, req.who);
     res.cookie(CHAT_COOKIE, k, { ...cookie, secure: config.isProduction });
     res.status(201).json({ ok: true, chat });
   });
 
-  r.get("/mine", (req, res) => {
-    res.set("cache-control", "no-store").json({ ok: true, chat: s.chats.mine(key(req), req.query.after) });
+  r.get("/mine", async (req, res) => {
+    res.set("cache-control", "no-store").json({ ok: true, chat: await s.chats.mine(key(req), req.query.after) });
   });
 
-  r.post("/mine/messages", (req, res) => {
-    res.json({ ok: true, chat: s.chats.residentSays(key(req), req.body.body) });
+  r.post("/mine/messages", async (req, res) => {
+    res.json({ ok: true, chat: await s.chats.residentSays(key(req), req.body.body) });
   });
 
-  r.post("/mine/end", (req, res) => {
-    res.json({ ok: true, chat: s.chats.residentEnds(key(req)) });
+  r.post("/mine/end", async (req, res) => {
+    res.json({ ok: true, chat: await s.chats.residentEnds(key(req)) });
   });
 
-  r.get("/live", (req, res) => {
-    const row = s.chats.rowForKey(key(req));
+  r.get("/live", async (req, res) => {
+    const row = await s.chats.rowForKey(key(req));
     if (!row) return res.status(404).json({ ok: false, reason: "notFound" });
-    s.live.connect(req, res, null, { chatId: row.id });
+    await s.live.connect(req, res, null, { chatId: row.id });
   });
 
   return r;

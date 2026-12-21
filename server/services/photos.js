@@ -49,9 +49,14 @@ export function stripJpeg(buf) {
   return Buffer.concat(parts);
 }
 
-export function createPhotos({ db, config, limits, now }) {
-  fs.mkdirSync(config.uploadsDir, { recursive: true });
+export function createPhotos({ db, config, limits, now, store = null }) {
+  if (!store) fs.mkdirSync(config.uploadsDir, { recursive: true });
   const fileFor = (name) => path.join(config.uploadsDir, path.basename(name));
+
+  async function deleteFile(name) {
+    if (store) return store.delete(name);
+    return fs.promises.rm(fileFor(name), { force: true });
+  }
 
   const approved = db
     .prepare("SELECT id FROM photos WHERE report_id = ? AND status = 'approved' ORDER BY created_at")
@@ -59,14 +64,19 @@ export function createPhotos({ db, config, limits, now }) {
   const all = db.prepare("SELECT id, status, created_at FROM photos WHERE report_id = ? ORDER BY created_at");
 
   return {
-    approvedFor: (reportId) => approved.all(reportId).map((id) => `/photos/${id}.jpg`),
-    allFor: (reportId) =>
-      all.all(reportId).map((p) => ({ id: p.id, status: p.status, at: p.created_at, url: `/api/team/photos/${p.id}` })),
+    approvedFor: async (reportId) => (await approved.all(reportId)).map((id) => `/photos/${id}.jpg`),
+    allFor: async (reportId) =>
+      (await all.all(reportId)).map((p) => ({
+        id: p.id,
+        status: p.status,
+        at: p.created_at,
+        url: `/api/team/photos/${p.id}`,
+      })),
 
-    add(report, buffer, who) {
+    async add(report, buffer, who) {
       if (!report || report.status === "hidden") throw notFound("gone");
       const t = now();
-      const joined = db
+      const joined = await db
         .prepare("SELECT created_at FROM votes WHERE report_id = ? AND device = ? AND kind = 'metoo'")
         .pluck()
         .get(report.id, who.device);
@@ -75,41 +85,55 @@ export function createPhotos({ db, config, limits, now }) {
       if (t - mineSince > PHOTO_RULES.window) throw forbidden("tooLate");
       if (!buffer || !buffer.length) throw badRequest("noPhoto");
       if (buffer.length > PHOTO_RULES.maxBytes) throw badRequest("tooBig");
-      const count = db
+      const count = await db
         .prepare("SELECT COUNT(*) FROM photos WHERE report_id = ? AND status != 'rejected'")
         .pluck()
         .get(report.id);
       if (count >= PHOTO_RULES.perReport) throw tooMany("enoughPhotos");
-      if (limits.count("photo", who.device, DAY) >= PHOTO_RULES.perDevicePerDay) throw tooMany();
+      if ((await limits.count("photo", who.device, DAY)) >= PHOTO_RULES.perDevicePerDay) throw tooMany();
 
       const clean = stripJpeg(buffer);
       const id = newId("p");
       const file = id + ".jpg";
-      fs.writeFileSync(fileFor(file), clean);
-      db.prepare(
-        "INSERT INTO photos (id, report_id, file, bytes, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-      ).run(id, report.id, file, clean.length, who.device, t);
-      limits.record("photo", who.device);
+      if (store) await store.set(file, clean);
+      else fs.writeFileSync(fileFor(file), clean);
+      try {
+        await db
+          .prepare("INSERT INTO photos (id, report_id, file, bytes, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+          .run(id, report.id, file, clean.length, who.device, t);
+      } catch (error) {
+        await deleteFile(file);
+        throw error;
+      }
+      await limits.record("photo", who.device);
       return { id, status: "pending" };
     },
 
-    get: (id) => db.prepare("SELECT * FROM photos WHERE id = ?").get(String(id)) || null,
-    path: (photo) => fileFor(photo.file),
-
-    review(photo, status, user) {
-      db.prepare("UPDATE photos SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?").run(
-        status,
-        user.id,
-        now(),
-        photo.id,
-      );
-      if (status === "rejected") fs.rm(fileFor(photo.file), { force: true }, () => {});
+    get: async (id) => (await db.prepare("SELECT * FROM photos WHERE id = ?").get(String(id))) || null,
+    read: async (photo) => {
+      if (store) {
+        const data = await store.get(photo.file, { type: "arrayBuffer" });
+        return data == null ? null : Buffer.from(data);
+      }
+      try {
+        return await fs.promises.readFile(fileFor(photo.file));
+      } catch (error) {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      }
     },
 
-    pending(service) {
+    async review(photo, status, user) {
+      await db
+        .prepare("UPDATE photos SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?")
+        .run(status, user.id, now(), photo.id);
+      if (status === "rejected") await deleteFile(photo.file);
+    },
+
+    async pending(service) {
       const sql = `SELECT p.id, p.report_id, p.created_at, r.area, r.service, r.problem FROM photos p
         JOIN reports r ON r.id = p.report_id WHERE p.status = 'pending' ${service ? "AND r.service = ?" : ""} ORDER BY p.created_at`;
-      return (service ? db.prepare(sql).all(service) : db.prepare(sql).all()).map((p) => ({
+      return (service ? await db.prepare(sql).all(service) : await db.prepare(sql).all()).map((p) => ({
         id: p.id,
         reportId: p.report_id,
         at: p.created_at,
@@ -121,16 +145,17 @@ export function createPhotos({ db, config, limits, now }) {
     },
 
     // Files whose report was deleted, or that were rejected
-    prune() {
-      const keep = new Set(db.prepare("SELECT file FROM photos WHERE status != 'rejected'").pluck().all());
+    async prune() {
+      const keep = new Set(await db.prepare("SELECT file FROM photos WHERE status != 'rejected'").pluck().all());
       let removed = 0;
-      for (const name of fs.readdirSync(config.uploadsDir)) {
+      const names = store ? (await store.list()).blobs.map(({ key }) => key) : fs.readdirSync(config.uploadsDir);
+      for (const name of names) {
         if (!keep.has(name)) {
-          fs.rmSync(fileFor(name), { force: true });
+          await deleteFile(name);
           removed += 1;
         }
       }
-      db.prepare("DELETE FROM photos WHERE status = 'rejected' AND reviewed_at < ?").run(now() - 7 * DAY);
+      await db.prepare("DELETE FROM photos WHERE status = 'rejected' AND reviewed_at < ?").run(now() - 7 * DAY);
       return removed;
     },
   };

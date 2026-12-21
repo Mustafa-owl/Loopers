@@ -14,27 +14,27 @@ export function createRateLimiter({ db, now }) {
   const clear = db.prepare("DELETE FROM rate_events WHERE bucket = ? AND who = ?");
 
   return {
-    record(bucket, who, extra = null) {
-      insert.run(bucket, who, now(), extra);
+    async record(bucket, who, extra = null) {
+      await insert.run(bucket, who, now(), extra);
     },
     // How many times in the last `windowMs`
-    count(bucket, who, windowMs) {
-      return count.get(bucket, who, now() - windowMs);
+    async count(bucket, who, windowMs) {
+      return await count.get(bucket, who, now() - windowMs);
     },
     // Milliseconds since the last time, or Infinity
-    sinceLast(bucket, who) {
-      const at = last.get(bucket, who);
+    async sinceLast(bucket, who) {
+      const at = await last.get(bucket, who);
       return at == null ? Infinity : now() - at;
     },
     // The different `extra` values in a window (used for "neighbourhoods today")
-    distinct(bucket, who, windowMs) {
-      return distinctExtra.all(bucket, who, now() - windowMs);
+    async distinct(bucket, who, windowMs) {
+      return await distinctExtra.all(bucket, who, now() - windowMs);
     },
-    reset(bucket, who) {
-      clear.run(bucket, who);
+    async reset(bucket, who) {
+      await clear.run(bucket, who);
     },
-    prune(olderThanMs) {
-      return db.prepare("DELETE FROM rate_events WHERE at < ?").run(now() - olderThanMs).changes;
+    async prune(olderThanMs) {
+      return (await db.prepare("DELETE FROM rate_events WHERE at < ?").run(now() - olderThanMs)).changes;
     },
   };
 }

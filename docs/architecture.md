@@ -3,19 +3,19 @@
 ## The shape of it
 
 ```
- phones and laptops                         one small server
- ───────────────────                        ─────────────────────────────────────────────
- public pages ──── GET /api/state ────────► Express ── services ── SQLite (one file)
-   store.js   ◄─── /api/live (SSE) ──────── live.js        │
-   sw.js      ◄─── Web Push ─────────────── push.js        └── data/uploads (photos)
- team page    ──── /api/team/* (cookie) ──► routes/team.js
+ phones and laptops                       Netlify or a self-hosted server
+ ───────────────────                      ────────────────────────────────────────────────
+ public pages ── GET /api/state ────────► Express ── services ── Postgres (Netlify)
+   store.js   ◄── /api/live (SSE) ─────── live.js        │        or SQLite (self-hosted)
+   sw.js      ◄── Web Push ─────────────── push.js        └── Blobs (Netlify) or local photos
+ team page    ── /api/team/* (cookie) ──► routes/team.js
 ```
 
-One Node.js process serves the pages, the API, live updates and push alerts. There's no separate front-end build, queue, cache server or external database. For a city of this size (tens of thousands of visitors on a bad evening, a few hundred writes an hour) that's plenty, and it means one person can run it.
+On Netlify, `@netlify/server` runs the Express app, Netlify Database stores Postgres data, Blobs stores report photos, and scheduled functions handle housekeeping and news checks. Self-hosting still runs the same services with SQLite and local photo files.
 
 ## Decisions, and why
 
-**SQLite instead of a database server.** Everything lives in `data/erbil-utilities.db`. With WAL mode, reads never wait for writes, and better-sqlite3 runs queries synchronously, so the rules in each service run as one transaction without locking puzzles. Backups are a single `VACUUM INTO`. If the site ever outgrows one server, the SQL is plain enough to move to PostgreSQL; the services are the only code that talks to the database.
+**Two database adapters, one service layer.** Self-hosted installs keep the SQLite database in `data/erbil-utilities.db`; the Netlify runtime uses Postgres and applies the versioned SQL files in `netlify/database/migrations/` on startup. The service layer awaits both adapters, so transaction boundaries remain explicit. Netlify stores photo objects in Blobs; self-hosted installs keep them under `data/uploads`.
 
 **Server-Sent Events instead of WebSockets.** Updates only go one way (server to browser), SSE goes through ordinary proxies, and the browser reconnects by itself. Events only say what changed; pages then fetch fresh data through the normal routes, so there's exactly one place that decides what each visitor may see. `/api/state` is cached for one second and the cache is cleared on every change, so a burst of visitors costs one database read.
 

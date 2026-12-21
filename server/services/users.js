@@ -88,31 +88,31 @@ export function createUsers({ db, config, limits, audit, now }) {
     return out;
   }
 
-  function endSessions(userId, exceptId = null) {
-    return db.prepare("DELETE FROM sessions WHERE user_id = ? AND id IS NOT ?").run(userId, exceptId).changes;
+  async function endSessions(userId, exceptId = null) {
+    return (await db.prepare("DELETE FROM sessions WHERE user_id = ? AND id IS NOT ?").run(userId, exceptId)).changes;
   }
 
   // The admin types their own password again before a sensitive change
-  function confirmAdmin(admin, password) {
-    if (limits.count("confirm:user", String(admin.id), LOCK_FOR) >= CONFIRM_TRIES) throw tooMany("slowDown");
-    const me = byId.get(admin.id);
+  async function confirmAdmin(admin, password) {
+    if ((await limits.count("confirm:user", String(admin.id), LOCK_FOR)) >= CONFIRM_TRIES) throw tooMany("slowDown");
+    const me = await byId.get(admin.id);
     if (!me || !verifyPassword(String(password || ""), me.password_hash)) {
-      limits.record("confirm:user", String(admin.id));
-      audit.log(admin, "admin.confirmFailed", { targetType: "user", targetId: admin.id });
+      await limits.record("confirm:user", String(admin.id));
+      await audit.log(admin, "admin.confirmFailed", { targetType: "user", targetId: admin.id });
       throw new HttpError(401, "wrongConfirm");
     }
   }
 
-  function account(id) {
-    const u = byId.get(Number(id));
+  async function account(id) {
+    const u = await byId.get(Number(id));
     if (!u) throw notFound();
     return u;
   }
 
   // The last active admin can't be removed, switched off or demoted
-  function keepAnAdmin(u) {
+  async function keepAnAdmin(u) {
     if (u.role !== "admin" || !u.active) return;
-    const admins = db.prepare("SELECT COUNT(*) FROM users WHERE role = 'admin' AND active = 1").pluck().get();
+    const admins = await db.prepare("SELECT COUNT(*) FROM users WHERE role = 'admin' AND active = 1").pluck().get();
     if (admins <= 1) throw forbidden("lastAdmin");
   }
 
@@ -148,17 +148,17 @@ export function createUsers({ db, config, limits, audit, now }) {
 
   return {
     toPublic,
-    count: () => db.prepare("SELECT COUNT(*) FROM users").pluck().get(),
+    count: async () => await db.prepare("SELECT COUNT(*) FROM users").pluck().get(),
 
     /* ---------------- signing in ---------------- */
 
-    login({ username, password }, who, userAgent) {
+    async login({ username, password }, who, userAgent) {
       const t = now();
-      if (limits.count("login:ip", who.ip, LOCK_FOR) >= IP_TRIES) throw tooMany("slowDown");
+      if ((await limits.count("login:ip", who.ip, LOCK_FOR)) >= IP_TRIES) throw tooMany("slowDown");
       const name = String(username || "")
         .trim()
         .toLowerCase();
-      const u = name ? byName.get(name) : null;
+      const u = name ? await byName.get(name) : null;
 
       // Always do the slow check, so a missing account takes as long as a wrong password
       const ok = verifyPassword(String(password || ""), u ? u.password_hash : DUMMY_HASH) && !!u;
@@ -166,153 +166,159 @@ export function createUsers({ db, config, limits, audit, now }) {
       if (u && u.locked_until && u.locked_until > t)
         throw tooMany("locked", { wait: Math.ceil((u.locked_until - t) / MINUTE) });
       if (!ok || !u.active) {
-        limits.record("login:ip", who.ip);
+        await limits.record("login:ip", who.ip);
         if (u) {
           const fails = u.failed_logins + 1;
-          db.prepare("UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?").run(
-            fails >= LOCK_AFTER ? 0 : fails,
-            fails >= LOCK_AFTER ? t + LOCK_FOR : null,
-            u.id,
-          );
-          audit.log(u, fails >= LOCK_AFTER ? "login.locked" : "login.failed", { targetType: "user", targetId: u.id });
+          await db
+            .prepare("UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?")
+            .run(fails >= LOCK_AFTER ? 0 : fails, fails >= LOCK_AFTER ? t + LOCK_FOR : null, u.id);
+          await audit.log(u, fails >= LOCK_AFTER ? "login.locked" : "login.failed", {
+            targetType: "user",
+            targetId: u.id,
+          });
         }
         throw new HttpError(401, "wrong");
       }
 
       const token = randomToken();
-      db.prepare(
-        "INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, user_agent) VALUES (?, ?, ?, ?, ?, ?)",
-      ).run(sha256(token), u.id, t, t, t + config.sessionHours * HOUR, clip(userAgent, 200));
-      db.prepare("UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = ? WHERE id = ?").run(
-        t,
-        u.id,
-      );
-      audit.log(u, "login", { targetType: "user", targetId: u.id });
-      return { token, user: toPublic(byId.get(u.id)), expires: t + config.sessionHours * HOUR };
+      await db
+        .prepare(
+          "INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, user_agent) VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .run(sha256(token), u.id, t, t, t + config.sessionHours * HOUR, clip(userAgent, 200));
+      await db
+        .prepare("UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = ? WHERE id = ?")
+        .run(t, u.id);
+      await audit.log(u, "login", { targetType: "user", targetId: u.id });
+      return { token, user: toPublic(await byId.get(u.id)), expires: t + config.sessionHours * HOUR };
     },
 
     // The signed-in user for a cookie token, or null. Also keeps the session warm.
-    fromToken(token) {
+    async fromToken(token) {
       if (!token) return null;
       const id = sha256(token);
-      const s = db.prepare("SELECT * FROM sessions WHERE id = ?").get(id);
+      const s = await db.prepare("SELECT * FROM sessions WHERE id = ?").get(id);
       const t = now();
       if (!s || s.expires_at < t || t - s.last_seen_at > IDLE_LIMIT) {
-        if (s) db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+        if (s) await db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
         return null;
       }
-      const u = byId.get(s.user_id);
+      const u = await byId.get(s.user_id);
       if (!u || !u.active) return null;
-      if (t - s.last_seen_at > MINUTE) db.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").run(t, id);
+      if (t - s.last_seen_at > MINUTE) await db.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").run(t, id);
       return { ...u, sessionId: id };
     },
 
-    logout(token) {
-      if (token) db.prepare("DELETE FROM sessions WHERE id = ?").run(sha256(token));
+    async logout(token) {
+      if (token) await db.prepare("DELETE FROM sessions WHERE id = ?").run(sha256(token));
     },
 
-    changePassword(user, { current, next }) {
-      const u = byId.get(user.id);
+    async changePassword(user, { current, next }) {
+      const u = await byId.get(user.id);
       if (!verifyPassword(String(current || ""), u.password_hash)) throw new HttpError(401, "wrongCurrent");
       checkPassword(next);
       if (next === current) throw badRequest("samePassword");
-      db.prepare("UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?").run(
-        hashPassword(next),
-        now(),
-        u.id,
-      );
-      endSessions(u.id, user.sessionId); // sign out every other browser
-      audit.log(user, "password.change", { targetType: "user", targetId: u.id });
-      return toPublic(byId.get(u.id));
+      await db
+        .prepare("UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?")
+        .run(hashPassword(next), now(), u.id);
+      await endSessions(u.id, user.sessionId); // sign out every other browser
+      await audit.log(user, "password.change", { targetType: "user", targetId: u.id });
+      return toPublic(await byId.get(u.id));
     },
 
     /* ---------------- managing accounts (admins) ---------------- */
 
-    list() {
-      return db.prepare("SELECT * FROM users ORDER BY active DESC, role DESC, display_name").all().map(toPublic);
+    async list() {
+      return (await db.prepare("SELECT * FROM users ORDER BY active DESC, role DESC, display_name").all()).map(
+        toPublic,
+      );
     },
 
     // People who can be given a private request for this service
-    assignable(service) {
-      return db
-        .prepare(
-          "SELECT id, display_name FROM users WHERE active = 1 AND (role = 'admin' OR service = ?) ORDER BY display_name",
-        )
-        .all(service)
-        .map((u) => ({ id: u.id, name: u.display_name }));
+    async assignable(service) {
+      return (
+        await db
+          .prepare(
+            "SELECT id, display_name FROM users WHERE active = 1 AND (role = 'admin' OR service = ?) ORDER BY display_name",
+          )
+          .all(service)
+      ).map((u) => ({ id: u.id, name: u.display_name }));
     },
 
-    create(admin, input) {
+    async create(admin, input) {
       const a = readAccount(input);
-      if (byName.get(a.username)) throw new HttpError(409, "usernameTaken");
+      if (await byName.get(a.username)) throw new HttpError(409, "usernameTaken");
       const password = readablePassword();
       const t = now();
-      const { lastInsertRowid } = db
+      const { id } = await db
         .prepare(
           `INSERT INTO users (username, display_name, role, service, password_hash, must_change_password, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?) RETURNING id`,
         )
-        .run(a.username, a.display_name, a.role, a.service, hashPassword(password), t, t);
-      audit.log(admin, "user.create", {
+        .get(a.username, a.display_name, a.role, a.service, hashPassword(password), t, t);
+      await audit.log(admin, "user.create", {
         targetType: "user",
-        targetId: lastInsertRowid,
+        targetId: id,
         service: a.service,
         detail: { username: a.username, role: a.role },
       });
-      return { user: toPublic(byId.get(lastInsertRowid)), password };
+      return { user: toPublic(await byId.get(id)), password };
     },
 
-    update(admin, id, input) {
-      const u = byId.get(Number(id));
+    async update(admin, id, input) {
+      const u = await byId.get(Number(id));
       if (!u) throw notFound();
       const merged = { username: u.username, name: u.display_name, role: u.role, service: u.service, ...input };
       const a = readAccount(merged);
-      if (a.username !== u.username && byName.get(a.username)) throw new HttpError(409, "usernameTaken");
+      if (a.username !== u.username && (await byName.get(a.username))) throw new HttpError(409, "usernameTaken");
       const active = input.active === undefined ? u.active : input.active ? 1 : 0;
       if (u.id === admin.id && (a.role !== "admin" || !active)) throw forbidden("notYourself");
-      if (a.role !== "admin" || !active) keepAnAdmin(u);
-      db.prepare(
-        "UPDATE users SET username = ?, display_name = ?, role = ?, service = ?, active = ?, updated_at = ? WHERE id = ?",
-      ).run(a.username, a.display_name, a.role, a.service, active, now(), u.id);
+      if (a.role !== "admin" || !active) await keepAnAdmin(u);
+      await db
+        .prepare(
+          "UPDATE users SET username = ?, display_name = ?, role = ?, service = ?, active = ?, updated_at = ? WHERE id = ?",
+        )
+        .run(a.username, a.display_name, a.role, a.service, active, now(), u.id);
       // A change of role, service or access takes effect straight away
-      if (a.role !== u.role || a.service !== u.service || active !== u.active) endSessions(u.id);
-      audit.log(admin, "user.update", {
+      if (a.role !== u.role || a.service !== u.service || active !== u.active) await endSessions(u.id);
+      await audit.log(admin, "user.update", {
         targetType: "user",
         targetId: u.id,
         service: a.service,
         detail: { username: a.username, role: a.role, service: a.service, active: !!active },
       });
-      return toPublic(byId.get(u.id));
+      return toPublic(await byId.get(u.id));
     },
 
     /* Everything an admin needs to look after one account. Sessions are
        listed by their row number; the stored hash never leaves the server. */
-    detail(admin, id) {
-      const u = account(id);
+    async detail(admin, id) {
+      const u = await account(id);
       const t = now();
-      const sessions = db
-        .prepare(
-          `SELECT rowid AS n, id, created_at, last_seen_at, expires_at, user_agent FROM sessions
-        WHERE user_id = ? AND expires_at > ? AND last_seen_at > ? ORDER BY last_seen_at DESC`,
-        )
-        .all(u.id, t, t - IDLE_LIMIT)
-        .map((x) => ({
-          id: x.n,
-          device: device(x.user_agent),
-          since: x.created_at,
-          lastSeen: x.last_seen_at,
-          current: x.id === admin.sessionId,
-        }));
-      const since = t - 30 * 24 * HOUR;
-      const work = Object.fromEntries(
-        db
+      const sessions = (
+        await db
           .prepare(
-            `SELECT substr(action, 1, instr(action, '.') - 1) AS kind, COUNT(*) AS n FROM audit_log
-        WHERE user_id = ? AND at > ? AND action LIKE '%.%' GROUP BY kind`,
+            `SELECT session_no AS n, id, created_at, last_seen_at, expires_at, user_agent FROM sessions
+        WHERE user_id = ? AND expires_at > ? AND last_seen_at > ? ORDER BY last_seen_at DESC`,
           )
-          .all(u.id, since)
-          .map((r) => [r.kind, r.n]),
-      );
+          .all(u.id, t, t - IDLE_LIMIT)
+      ).map((x) => ({
+        id: x.n,
+        device: device(x.user_agent),
+        since: x.created_at,
+        lastSeen: x.last_seen_at,
+        current: x.id === admin.sessionId,
+      }));
+      const since = t - 30 * 24 * HOUR;
+      const work = {};
+      for (const row of await db
+        .prepare(
+          "SELECT action, COUNT(*) AS n FROM audit_log WHERE user_id = ? AND at > ? AND action LIKE '%.%' GROUP BY action",
+        )
+        .all(u.id, since)) {
+        const kind = row.action.slice(0, row.action.indexOf("."));
+        work[kind] = (work[kind] || 0) + row.n;
+      }
       return {
         user: toPublic(u),
         locked: u.locked_until && u.locked_until > t ? { until: u.locked_until } : null,
@@ -330,56 +336,62 @@ export function createUsers({ db, config, limits, audit, now }) {
     },
 
     // A temporary password made up for them, shown to the admin once
-    resetPassword(admin, id, { confirm } = {}) {
-      confirmAdmin(admin, confirm);
-      const u = account(id);
+    async resetPassword(admin, id, { confirm } = {}) {
+      await confirmAdmin(admin, confirm);
+      const u = await account(id);
       const password = readablePassword();
-      db.prepare(
-        "UPDATE users SET password_hash = ?, must_change_password = 1, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?",
-      ).run(hashPassword(password), now(), u.id);
-      endSessions(u.id, u.id === admin.id ? admin.sessionId : null);
-      audit.log(admin, "user.resetPassword", {
+      await db
+        .prepare(
+          "UPDATE users SET password_hash = ?, must_change_password = 1, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?",
+        )
+        .run(hashPassword(password), now(), u.id);
+      await endSessions(u.id, u.id === admin.id ? admin.sessionId : null);
+      await audit.log(admin, "user.resetPassword", {
         targetType: "user",
         targetId: u.id,
         service: u.service,
         detail: { username: u.username },
       });
-      return { user: toPublic(byId.get(u.id)), password };
+      return { user: toPublic(await byId.get(u.id)), password };
     },
 
     /* A password the admin chose, for example one agreed on the phone.
        By default they still have to pick their own at the next sign-in. */
-    setPassword(admin, id, { password, mustChange = true, confirm } = {}) {
-      confirmAdmin(admin, confirm);
-      const u = account(id);
+    async setPassword(admin, id, { password, mustChange = true, confirm } = {}) {
+      await confirmAdmin(admin, confirm);
+      const u = await account(id);
       checkPassword(password);
       const must = u.id === admin.id ? 0 : mustChange === false ? 0 : 1;
-      db.prepare(
-        "UPDATE users SET password_hash = ?, must_change_password = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?",
-      ).run(hashPassword(password), must, now(), u.id);
-      endSessions(u.id, u.id === admin.id ? admin.sessionId : null);
-      audit.log(admin, "user.setPassword", {
+      await db
+        .prepare(
+          "UPDATE users SET password_hash = ?, must_change_password = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?",
+        )
+        .run(hashPassword(password), must, now(), u.id);
+      await endSessions(u.id, u.id === admin.id ? admin.sessionId : null);
+      await audit.log(admin, "user.setPassword", {
         targetType: "user",
         targetId: u.id,
         service: u.service,
         detail: { username: u.username, mustChange: !!must },
       });
-      return toPublic(byId.get(u.id));
+      return toPublic(await byId.get(u.id));
     },
 
     // Sign them out of one browser, or of all of them
-    endSession(admin, id, sessionNo, { confirm } = {}) {
-      confirmAdmin(admin, confirm);
-      const u = account(id);
+    async endSession(admin, id, sessionNo, { confirm } = {}) {
+      await confirmAdmin(admin, confirm);
+      const u = await account(id);
       let ended;
-      if (sessionNo == null) ended = endSessions(u.id, u.id === admin.id ? admin.sessionId : null);
+      if (sessionNo == null) ended = await endSessions(u.id, u.id === admin.id ? admin.sessionId : null);
       else {
-        const row = db.prepare("SELECT id FROM sessions WHERE rowid = ? AND user_id = ?").get(Number(sessionNo), u.id);
+        const row = await db
+          .prepare("SELECT id FROM sessions WHERE session_no = ? AND user_id = ?")
+          .get(Number(sessionNo), u.id);
         if (!row) throw notFound();
         if (row.id === admin.sessionId) throw forbidden("thisBrowser");
-        ended = db.prepare("DELETE FROM sessions WHERE id = ?").run(row.id).changes;
+        ended = (await db.prepare("DELETE FROM sessions WHERE id = ?").run(row.id)).changes;
       }
-      audit.log(admin, "user.signOut", {
+      await audit.log(admin, "user.signOut", {
         targetType: "user",
         targetId: u.id,
         service: u.service,
@@ -389,32 +401,31 @@ export function createUsers({ db, config, limits, audit, now }) {
     },
 
     // Let them try again straight away after too many wrong passwords
-    unlock(admin, id) {
-      const u = account(id);
-      db.prepare("UPDATE users SET failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?").run(
-        now(),
-        u.id,
-      );
-      audit.log(admin, "user.unlock", {
+    async unlock(admin, id) {
+      const u = await account(id);
+      await db
+        .prepare("UPDATE users SET failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?")
+        .run(now(), u.id);
+      await audit.log(admin, "user.unlock", {
         targetType: "user",
         targetId: u.id,
         service: u.service,
         detail: { username: u.username },
       });
-      return toPublic(byId.get(u.id));
+      return toPublic(await byId.get(u.id));
     },
 
     /* Only an account that has never been used can be removed, for example
        one made with a typo. Anyone who has worked keeps their account
        (switched off), so the activity log still says who did what.       */
-    remove(admin, id, { confirm } = {}) {
-      confirmAdmin(admin, confirm);
-      const u = account(id);
+    async remove(admin, id, { confirm } = {}) {
+      await confirmAdmin(admin, confirm);
+      const u = await account(id);
       if (u.id === admin.id) throw forbidden("notYourself");
       if (u.last_login_at) throw forbidden("hasHistory");
-      keepAnAdmin(u);
-      db.prepare("DELETE FROM users WHERE id = ?").run(u.id);
-      audit.log(admin, "user.remove", {
+      await keepAnAdmin(u);
+      await db.prepare("DELETE FROM users WHERE id = ?").run(u.id);
+      await audit.log(admin, "user.remove", {
         targetType: "user",
         targetId: u.id,
         service: u.service,
@@ -424,29 +435,32 @@ export function createUsers({ db, config, limits, audit, now }) {
     },
 
     // For a lost phone or a password that got out: everyone but this browser
-    signOutEveryone(admin, { confirm } = {}) {
-      confirmAdmin(admin, confirm);
-      const ended = db.prepare("DELETE FROM sessions WHERE id IS NOT ?").run(admin.sessionId).changes;
-      audit.log(admin, "admin.signOutEveryone", { detail: { sessions: ended } });
+    async signOutEveryone(admin, { confirm } = {}) {
+      await confirmAdmin(admin, confirm);
+      const ended = (await db.prepare("DELETE FROM sessions WHERE id IS NOT ?").run(admin.sessionId)).changes;
+      await audit.log(admin, "admin.signOutEveryone", { detail: { sessions: ended } });
       return { ended };
     },
 
     /* The very first account. Used by `npm run create-admin` and on first
        start when the database has no users. */
-    createFirstAdmin({ username = "admin", name = "Administrator", password = null } = {}) {
+    async createFirstAdmin({ username = "admin", name = "Administrator", password = null } = {}) {
       const pass = password || readablePassword();
       if (password) checkPassword(password);
       const t = now();
-      db.prepare(
-        `INSERT INTO users (username, display_name, role, service, password_hash, must_change_password, created_at, updated_at)
+      await db
+        .prepare(
+          `INSERT INTO users (username, display_name, role, service, password_hash, must_change_password, created_at, updated_at)
         VALUES (?, ?, 'admin', NULL, ?, ?, ?, ?)`,
-      ).run(username.toLowerCase(), name, hashPassword(pass), password ? 0 : 1, t, t);
+        )
+        .run(username.toLowerCase(), name, hashPassword(pass), password ? 0 : 1, t, t);
       return pass;
     },
 
-    pruneSessions() {
+    async pruneSessions() {
       const t = now();
-      return db.prepare("DELETE FROM sessions WHERE expires_at < ? OR last_seen_at < ?").run(t, t - IDLE_LIMIT).changes;
+      return (await db.prepare("DELETE FROM sessions WHERE expires_at < ? OR last_seen_at < ?").run(t, t - IDLE_LIMIT))
+        .changes;
     },
   };
 }

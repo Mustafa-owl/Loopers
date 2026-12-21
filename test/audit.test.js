@@ -51,14 +51,14 @@ test("unhiding a report the team had closed keeps it closed", async () => {
 
 test("after 7 days a photo no longer carries the phone's code, like its report", async () => {
   const sent = await app.client("photo-phone").post("/api/reports", report("kasnazan", "no_water", "water"));
-  app.db
+  await app.db
     .prepare(
       "INSERT INTO photos (id, report_id, file, bytes, status, uploaded_by, created_at) VALUES (?, ?, 'p.jpg', 10, 'pending', ?, ?)",
     )
     .run("p_audit", sent.body.id, "devhash", app.clock.t);
   app.advance(8 * 24 * HOUR);
-  app.services.reports.prune();
-  assert.equal(app.db.prepare("SELECT uploaded_by FROM photos WHERE id = 'p_audit'").pluck().get(), "");
+  await app.services.reports.prune();
+  assert.equal(await app.db.prepare("SELECT uploaded_by FROM photos WHERE id = 'p_audit'").pluck().get(), "");
 });
 
 test("overlapping reports count once in the 7-day history", async () => {
@@ -68,9 +68,9 @@ test("overlapping reports count once in the 7-day history", async () => {
     `INSERT INTO reports (id, area, service, problem, note, created_by, started_at, last_activity_at, people, confirmed_at, closed_at, status)
      VALUES (?, 'shorsh', 'electricity', 'no_power', '', 'x', ?, ?, 2, ?, ?, 'closed')`,
   );
-  add.run("r_twin1", start, start + 2 * HOUR, start, start + 2 * HOUR);
-  add.run("r_twin2", start, start + 2 * HOUR, start, start + 2 * HOUR);
-  const h = app.services.stats.areaHistory("shorsh", 1).electricity.hours[0];
+  await add.run("r_twin1", start, start + 2 * HOUR, start, start + 2 * HOUR);
+  await add.run("r_twin2", start, start + 2 * HOUR, start, start + 2 * HOUR);
+  const h = (await app.services.stats.areaHistory("shorsh", 1)).electricity.hours[0];
   assert.equal(h, 2, "the same 2 hours, counted once");
 });
 
@@ -111,7 +111,7 @@ test("summary months must be real months", async () => {
 });
 
 test("the comparison figure on a neighbourhood's months is its own city's average", async () => {
-  const one = app.services.stats.areaMonths("gulan", 1).months.at(-1);
+  const one = (await app.services.stats.areaMonths("gulan", 1)).months.at(-1);
   // only Erbil's 20 areas count; a city with no reports can't pull the average down
   assert.ok(one.known === false || typeof one.electricity.city === "number");
   const s = (await app.client().get("/api/summary")).body.summary;

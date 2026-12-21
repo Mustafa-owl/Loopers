@@ -27,7 +27,7 @@ export function createRequests({ db, limits, live, audit, now }) {
     LEFT JOIN users u ON u.id = n.user_id WHERE n.request_id = ? ORDER BY n.created_at`);
   const userName = db.prepare("SELECT display_name FROM users WHERE id = ?").pluck();
 
-  function toTeam(r, { withNotes = false } = {}) {
+  async function toTeam(r, { withNotes = false } = {}) {
     const out = {
       id: r.id,
       ref: r.ref,
@@ -46,19 +46,24 @@ export function createRequests({ db, limits, live, audit, now }) {
       status: r.status,
       visitAt: r.visit_at,
       assignedTo: r.assigned_to,
-      assignedName: r.assigned_to ? userName.get(r.assigned_to) : null,
+      assignedName: r.assigned_to ? await userName.get(r.assigned_to) : null,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       firstResponseAt: r.first_response_at,
       closedAt: r.closed_at,
     };
     if (withNotes)
-      out.notes = notesFor.all(r.id).map((n) => ({ id: n.id, body: n.body, at: n.created_at, by: n.display_name }));
+      out.notes = (await notesFor.all(r.id)).map((n) => ({
+        id: n.id,
+        body: n.body,
+        at: n.created_at,
+        by: n.display_name,
+      }));
     return out;
   }
 
-  function own(user, id) {
-    const r = get.get(String(id));
+  async function own(user, id) {
+    const r = await get.get(String(id));
     if (!r) throw notFound();
     if (user.role !== "admin" && r.service !== user.service) throw forbidden("notYours");
     return r;
@@ -81,7 +86,7 @@ export function createRequests({ db, limits, live, audit, now }) {
   }
 
   return {
-    create(body, who) {
+    async create(body, who) {
       const service = String(body.service || "");
       const area = String(body.area || "");
       const problem = String(body.problem || "");
@@ -90,52 +95,54 @@ export function createRequests({ db, limits, live, audit, now }) {
       const phone = cleanPhone(body.phone);
       if (!phone) throw badRequest("needPhone");
 
-      if (limits.count("request:ip", who.ip, DAY) >= REQUEST_RULES.ipPerDay) throw tooMany("tooManyPrivate");
-      const since = limits.sinceLast("request", who.device);
+      if ((await limits.count("request:ip", who.ip, DAY)) >= REQUEST_RULES.ipPerDay) throw tooMany("tooManyPrivate");
+      const since = await limits.sinceLast("request", who.device);
       if (since < REQUEST_RULES.gap) throw tooMany("wait", { wait: Math.ceil((REQUEST_RULES.gap - since) / 1000) });
-      if (limits.count("request", who.device, DAY) >= REQUEST_RULES.perDay) throw tooMany("tooManyPrivate");
+      if ((await limits.count("request", who.device, DAY)) >= REQUEST_RULES.perDay) throw tooMany("tooManyPrivate");
 
       const t = now();
       const id = newId("q");
       let ref = newRef();
-      while (db.prepare("SELECT 1 FROM requests WHERE ref = ?").get(ref)) ref = newRef();
-      db.prepare(
-        `INSERT INTO requests (id, ref, service, area, problem, scope, name, phone, place, meter, preferred_time, contact_via, note, lang, device, ip_hash, created_at, updated_at)
+      while (await db.prepare("SELECT 1 FROM requests WHERE ref = ?").get(ref)) ref = newRef();
+      await db
+        .prepare(
+          `INSERT INTO requests (id, ref, service, area, problem, scope, name, phone, place, meter, preferred_time, contact_via, note, lang, device, ip_hash, created_at, updated_at)
         VALUES (@id, @ref, @service, @area, @problem, @scope, @name, @phone, @place, @meter, @when, @via, @note, @lang, @device, @ip, @t, @t)`,
-      ).run({
-        id,
-        ref,
-        service,
-        area,
-        problem,
-        scope: body.scope,
-        name: plainText(body.name, 60),
-        phone,
-        place: plainText(body.place, 120),
-        // digits (Western or Eastern Arabic), letters and dashes only, as printed on the bill
-        meter: plainText(body.meter, 30)
-          .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
-          .replace(/[^\w-]/g, "")
-          .slice(0, 24),
-        when: WHEN.includes(body.when) ? body.when : "any",
-        via: body.via === "call" ? "call" : "whatsapp",
-        note: plainText(body.note, 280),
-        lang: LANGS.includes(body.lang) ? body.lang : "en",
-        device: who.device,
-        ip: who.ip,
-        t,
-      });
-      limits.record("request", who.device);
-      limits.record("request:ip", who.ip);
-      live.publish("requests", { service, id }, { teamOnly: true });
+        )
+        .run({
+          id,
+          ref,
+          service,
+          area,
+          problem,
+          scope: body.scope,
+          name: plainText(body.name, 60),
+          phone,
+          place: plainText(body.place, 120),
+          // digits (Western or Eastern Arabic), letters and dashes only, as printed on the bill
+          meter: plainText(body.meter, 30)
+            .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
+            .replace(/[^\w-]/g, "")
+            .slice(0, 24),
+          when: WHEN.includes(body.when) ? body.when : "any",
+          via: body.via === "call" ? "call" : "whatsapp",
+          note: plainText(body.note, 280),
+          lang: LANGS.includes(body.lang) ? body.lang : "en",
+          device: who.device,
+          ip: who.ip,
+          t,
+        });
+      await limits.record("request", who.device);
+      await limits.record("request:ip", who.ip);
+      await live.publish("requests", { service, id }, { teamOnly: true });
       return { ref, phone };
     },
 
     // Residents checking on their own request. Shows the status, nothing personal.
-    status(ref, last4, who) {
-      if (limits.count("lookup", who.ip, 60 * MINUTE) >= REQUEST_RULES.lookupsPerHour) throw tooMany();
-      limits.record("lookup", who.ip);
-      const r = db.prepare("SELECT * FROM requests WHERE ref = ?").get(
+    async status(ref, last4, who) {
+      if ((await limits.count("lookup", who.ip, 60 * MINUTE)) >= REQUEST_RULES.lookupsPerHour) throw tooMany();
+      await limits.record("lookup", who.ip);
+      const r = await db.prepare("SELECT * FROM requests WHERE ref = ?").get(
         String(ref || "")
           .trim()
           .toUpperCase(),
@@ -156,42 +163,44 @@ export function createRequests({ db, limits, live, audit, now }) {
     },
 
     // 100 at a time, the ones needing action first; count() says how many there are in all
-    list(service, { status = null, offset = 0 } = {}) {
+    async list(service, { status = null, offset = 0 } = {}) {
       const { sql, args } = where(service, status);
-      return db
-        .prepare(
-          `SELECT * FROM requests ${sql}
+      const rows = (
+        await db
+          .prepare(
+            `SELECT * FROM requests ${sql}
         ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'contacted' THEN 1 WHEN 'scheduled' THEN 2 ELSE 3 END, created_at DESC LIMIT 100 OFFSET ?`,
-        )
-        .all(...args, offset)
-        .map((r) => toTeam(r));
+          )
+          .all(...args, offset)
+      );
+      return Promise.all(rows.map((r) => toTeam(r)));
     },
-    count(service, { status = null } = {}) {
+    async count(service, { status = null } = {}) {
       const { sql, args } = where(service, status);
-      return db
+      return await db
         .prepare(`SELECT COUNT(*) FROM requests ${sql}`)
         .pluck()
         .get(...args);
     },
 
-    detail(user, id) {
-      const r = own(user, id);
+    async detail(user, id) {
+      const r = await own(user, id);
       // Log who looked at someone's phone number, once per person per half hour
-      const seen = db
+      const seen = await db
         .prepare(`SELECT 1 FROM audit_log WHERE user_id = ? AND action = 'request.view' AND target_id = ? AND at > ?`)
         .get(user.id, r.id, now() - 30 * MINUTE);
       if (!seen)
-        audit.log(user, "request.view", {
+        await audit.log(user, "request.view", {
           targetType: "request",
           targetId: r.id,
           service: r.service,
           detail: { ref: r.ref },
         });
-      return toTeam(r, { withNotes: true });
+      return await toTeam(r, { withNotes: true });
     },
 
-    update(user, id, body) {
-      const r = own(user, id);
+    async update(user, id, body) {
+      const r = await own(user, id);
       const t = now();
       const changes = {};
       if (body.status !== undefined) {
@@ -207,19 +216,19 @@ export function createRequests({ db, limits, live, audit, now }) {
       if (body.assignedTo !== undefined) {
         const a = body.assignedTo === null ? null : Number(body.assignedTo);
         if (a !== null) {
-          const u = db.prepare("SELECT id, service, role, active FROM users WHERE id = ?").get(a);
+          const u = await db.prepare("SELECT id, service, role, active FROM users WHERE id = ?").get(a);
           if (!u || !u.active || (u.role !== "admin" && u.service !== r.service)) throw badRequest("badUser");
         }
         changes.assigned_to = a;
       }
 
-      db.transaction(() => {
+      await db.transaction(async () => {
         if (Object.keys(changes).length) {
           const sets = Object.keys(changes).map((k) => `${k} = @${k}`);
           if (changes.status && changes.status !== "new" && !r.first_response_at) sets.push("first_response_at = @t");
           if (changes.status)
             sets.push(["done", "cancelled"].includes(changes.status) ? "closed_at = @t" : "closed_at = NULL");
-          db.prepare(`UPDATE requests SET ${sets.join(", ")}, updated_at = @t WHERE id = @id`).run({
+          await db.prepare(`UPDATE requests SET ${sets.join(", ")}, updated_at = @t WHERE id = @id`).run({
             ...changes,
             t,
             id: r.id,
@@ -227,17 +236,14 @@ export function createRequests({ db, limits, live, audit, now }) {
         }
         const note = plainText(body.note, 500);
         if (note)
-          db.prepare("INSERT INTO request_notes (request_id, user_id, body, created_at) VALUES (?, ?, ?, ?)").run(
-            r.id,
-            user.id,
-            note,
-            t,
-          );
+          await db
+            .prepare("INSERT INTO request_notes (request_id, user_id, body, created_at) VALUES (?, ?, ?, ?)")
+            .run(r.id, user.id, note, t);
         if (note && !Object.keys(changes).length)
-          db.prepare("UPDATE requests SET updated_at = ? WHERE id = ?").run(t, r.id);
+          await db.prepare("UPDATE requests SET updated_at = ? WHERE id = ?").run(t, r.id);
       })();
 
-      audit.log(user, "request.update", {
+      await audit.log(user, "request.update", {
         targetType: "request",
         targetId: r.id,
         service: r.service,
@@ -249,22 +255,24 @@ export function createRequests({ db, limits, live, audit, now }) {
           ...(body.note ? { note: true } : {}),
         },
       });
-      live.publish("requests", { service: r.service, id: r.id }, { teamOnly: true });
-      return toTeam(get.get(r.id), { withNotes: true });
+      await live.publish("requests", { service: r.service, id: r.id }, { teamOnly: true });
+      return await toTeam(await get.get(r.id), { withNotes: true });
     },
 
-    counts(service) {
+    async counts(service) {
       const rows = service
-        ? db.prepare("SELECT status, COUNT(*) n FROM requests WHERE service = ? GROUP BY status").all(service)
-        : db.prepare("SELECT status, COUNT(*) n FROM requests GROUP BY status").all();
+        ? await db.prepare("SELECT status, COUNT(*) n FROM requests WHERE service = ? GROUP BY status").all(service)
+        : await db.prepare("SELECT status, COUNT(*) n FROM requests GROUP BY status").all();
       return Object.fromEntries(STATUSES.map((s) => [s, (rows.find((r) => r.status === s) || { n: 0 }).n]));
     },
 
-    prune() {
+    async prune() {
       const t = now();
-      return db
-        .prepare(`DELETE FROM requests WHERE (status IN ('done', 'cancelled') AND closed_at < ?) OR created_at < ?`)
-        .run(t - 30 * DAY, t - 60 * DAY).changes;
+      return (
+        await db
+          .prepare(`DELETE FROM requests WHERE (status IN ('done', 'cancelled') AND closed_at < ?) OR created_at < ?`)
+          .run(t - 30 * DAY, t - 60 * DAY)
+      ).changes;
     },
   };
 }

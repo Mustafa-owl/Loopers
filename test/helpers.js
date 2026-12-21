@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { config as baseConfig } from "../server/config.js";
 import { createApp } from "../server/app.js";
+import { PGlite } from "@electric-sql/pglite";
 
 export const MIN = 60_000;
 export const HOUR = 60 * MIN;
@@ -25,8 +26,10 @@ export async function startTestApp({ fetch: fakeFetch, sms = undefined } = {}) {
     fetch: fakeFetch,
     ...(sms ? { sms } : {}),
   };
-  const built = createApp(config, {
+  const databaseClient = new PGlite();
+  const built = await createApp(config, {
     now: () => clock.t,
+    databaseClient,
     pushSend: async (sub, payload) => {
       pushed.push({ sub, payload: JSON.parse(payload) });
     },
@@ -65,11 +68,11 @@ export async function startTestApp({ fetch: fakeFetch, sms = undefined } = {}) {
     }
     return {
       device,
-      get: (url, headers) => call("GET", url, undefined, headers),
-      post: (url, body, headers) => call("POST", url, body ?? {}, headers),
-      put: (url, body) => call("PUT", url, body ?? {}),
-      patch: (url, body) => call("PATCH", url, body ?? {}),
-      del: (url) => call("DELETE", url, {}),
+      get: async (url, headers) => await call("GET", url, undefined, headers),
+      post: async (url, body, headers) => await call("POST", url, body ?? {}, headers),
+      put: async (url, body) => await call("PUT", url, body ?? {}),
+      patch: async (url, body) => await call("PATCH", url, body ?? {}),
+      del: async (url) => await call("DELETE", url, {}),
     };
   }
 
@@ -77,7 +80,7 @@ export async function startTestApp({ fetch: fakeFetch, sms = undefined } = {}) {
   let admins = 0;
   async function admin() {
     const username = "boss" + ++admins;
-    const temp = built.services.users.createFirstAdmin({ username, name: "Boss" });
+    const temp = await built.services.users.createFirstAdmin({ username, name: "Boss" });
     const c = client();
     await c.post("/api/team/login", { username, password: temp });
     await c.post("/api/team/password", { current: temp, next: "a-long-admin-password" });
@@ -108,7 +111,7 @@ export async function startTestApp({ fetch: fakeFetch, sms = undefined } = {}) {
     },
     async stop() {
       await new Promise((r) => server.close(r));
-      built.close();
+      await built.close();
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };

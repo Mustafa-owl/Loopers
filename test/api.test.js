@@ -604,10 +604,10 @@ test("chats nobody touches close after 6 hours and are deleted after 30 days", a
   const resident = app.client();
   await resident.post("/api/chats", { service: "electricity", message: "anyone there?" });
   app.advance(7 * HOUR);
-  app.services.chats.prune();
+  await app.services.chats.prune();
   assert.equal((await resident.get("/api/chats/mine")).body.chat.status, "closed");
   app.advance(31 * 24 * HOUR);
-  app.services.chats.prune();
+  await app.services.chats.prune();
   assert.equal((await resident.get("/api/chats/mine")).body.chat, null);
 });
 

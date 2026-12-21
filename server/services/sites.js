@@ -61,48 +61,50 @@ export function createSites({ db, audit, live, now, fetch: fetchImpl = globalThi
     if (user.role !== "admin" && service && user.service !== service) throw forbidden("notYours");
   }
 
-  const changed = () => live.publish("sites", {});
+  const changed = async () => await live.publish("sites", {});
 
   return {
-    list() {
-      return db.prepare("SELECT * FROM sites ORDER BY service, kind, name").all().map(toSite);
+    async list() {
+      return (await db.prepare("SELECT * FROM sites ORDER BY service, kind, name").all()).map(toSite);
     },
-    create(user, input) {
+    async create(user, input) {
       const s = read(input, false);
       mayEdit(user, s.service);
       const id = newId("s"),
         t = now();
-      db.prepare(
-        `INSERT INTO sites (id, kind, service, name, note, lat, lng, created_by, created_at, updated_at)
+      await db
+        .prepare(
+          `INSERT INTO sites (id, kind, service, name, note, lat, lng, created_by, created_at, updated_at)
         VALUES (@id, @kind, @service, @name, @note, @lat, @lng, @by, @t, @t)`,
-      ).run({ note: "", ...s, id, by: user.id, t });
-      audit.log(user, "site.create", {
+        )
+        .run({ note: "", ...s, id, by: user.id, t });
+      await audit.log(user, "site.create", {
         targetType: "site",
         targetId: id,
         service: s.service,
         detail: { name: s.name },
       });
-      changed();
-      return toSite(db.prepare("SELECT * FROM sites WHERE id = ?").get(id));
+      await changed();
+      return toSite(await db.prepare("SELECT * FROM sites WHERE id = ?").get(id));
     },
-    update(user, id, input) {
-      const cur = db.prepare("SELECT * FROM sites WHERE id = ?").get(id);
+    async update(user, id, input) {
+      const cur = await db.prepare("SELECT * FROM sites WHERE id = ?").get(id);
       if (!cur) throw notFound();
       mayEdit(user, cur.service);
       const s = read(input, true);
       if (s.service) mayEdit(user, s.service);
       const keys = Object.keys(s);
       if (keys.length)
-        db.prepare(
-          `UPDATE sites SET ${keys.map((k) => `${k} = @${k}`).join(", ")}, updated_at = @t WHERE id = @id`,
-        ).run({
-          ...s,
-          t: now(),
-          id,
-        });
-      audit.log(user, "site.update", { targetType: "site", targetId: id, service: cur.service, detail: keys });
-      changed();
-      return toSite(db.prepare("SELECT * FROM sites WHERE id = ?").get(id));
+        await db
+          .prepare(`UPDATE sites SET ${keys.map((k) => `${k} = @${k}`).join(", ")}, updated_at = @t WHERE id = @id`)
+          .run({
+            ...s,
+            t: now(),
+            id,
+          });
+      await audit.log(user, "site.update", { targetType: "site", targetId: id, service: cur.service, detail: keys });
+      await changed();
+      return toSite(await db.prepare("SELECT * FROM sites WHERE id = ?").get(id));
     },
     /* Admins: bring in the real sites mapped on OpenStreetMap near our
        places. Ones already here (by OSM id) are left as the team has them. */
@@ -133,25 +135,25 @@ export function createSites({ db, audit, live, now, fetch: fetchImpl = globalThi
         ON CONFLICT (osm) WHERE osm IS NOT NULL DO NOTHING`,
       );
       let added = 0;
-      db.transaction(() => {
-        for (const s of found) added += add.run({ ...s, id: newId("s"), by: user.id, t }).changes;
+      await db.transaction(async () => {
+        for (const s of found) added += (await add.run({ ...s, id: newId("s"), by: user.id, t })).changes;
       })();
-      audit.log(user, "site.import", { targetType: "site", detail: { found: found.length, added } });
-      if (added) changed();
+      await audit.log(user, "site.import", { targetType: "site", detail: { found: found.length, added } });
+      if (added) await changed();
       return { found: found.length, added };
     },
-    remove(user, id) {
-      const cur = db.prepare("SELECT * FROM sites WHERE id = ?").get(id);
+    async remove(user, id) {
+      const cur = await db.prepare("SELECT * FROM sites WHERE id = ?").get(id);
       if (!cur) throw notFound();
       mayEdit(user, cur.service);
-      db.prepare("DELETE FROM sites WHERE id = ?").run(id);
-      audit.log(user, "site.delete", {
+      await db.prepare("DELETE FROM sites WHERE id = ?").run(id);
+      await audit.log(user, "site.delete", {
         targetType: "site",
         targetId: id,
         service: cur.service,
         detail: { name: cur.name },
       });
-      changed();
+      await changed();
     },
   };
 }

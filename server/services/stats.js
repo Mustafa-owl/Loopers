@@ -70,8 +70,8 @@ export function createStats({ db, now }) {
   /* The places that count in city-wide numbers: every neighbourhood we list,
      and each other city once anyone there has used the site. A city with no
      reports yet isn't "quiet", it just hasn't started.                    */
-  function counted() {
-    const seen = new Set(db.prepare("SELECT DISTINCT area FROM reports").pluck().all());
+  async function counted() {
+    const seen = new Set(await db.prepare("SELECT DISTINCT area FROM reports").pluck().all());
     return AREAS.filter((a) => a.kind !== "city" || seen.has(a.slug));
   }
 
@@ -82,13 +82,13 @@ export function createStats({ db, now }) {
        comparison. Months before the first report on this site, or past
        what is kept (180 days), are marked as having no data rather than
        shown as zero. */
-    areaMonths(area, months = 6) {
+    async areaMonths(area, months = 6) {
       const t = now();
       const list = lastMonths(months, t);
-      const firstEver = db.prepare("SELECT MIN(started_at) FROM reports").pluck().get();
+      const firstEver = await db.prepare("SELECT MIN(started_at) FROM reports").pluck().get();
       const kept = t - 180 * DAY;
       const since = list[0].from;
-      const rows = db
+      const rows = await db
         .prepare("SELECT * FROM reports WHERE status != 'hidden' AND last_activity_at >= ? AND started_at < ?")
         .all(since, t);
       // compared with the other areas of the same city, not the whole region
@@ -133,14 +133,14 @@ export function createStats({ db, now }) {
     /* One month in the whole city, for the public summary page. Everything
        is counted from reports and planned cuts on this site; nothing about
        who reported. `month` is "2026-10"; this month so far by default. */
-    citySummary(month) {
+    async citySummary(month) {
       const t = now();
       const thisMonth = erbilDay(t).slice(0, 7);
       const key = /^\d{4}-(0[1-9]|1[0-2])$/.test(month || "") && month <= thisMonth ? month : thisMonth;
       const [y, m] = key.split("-").map(Number);
       const from = monthStart(y, m);
       const to = Math.min(m === 12 ? monthStart(y + 1, 1) : monthStart(y, m + 1), t);
-      const firstEver = db.prepare("SELECT MIN(started_at) FROM reports").pluck().get();
+      const firstEver = await db.prepare("SELECT MIN(started_at) FROM reports").pluck().get();
       const kept = t - 180 * DAY;
       const prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
       const next = key < thisMonth ? (m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`) : null;
@@ -152,13 +152,13 @@ export function createStats({ db, now }) {
       };
       if (firstEver == null || to <= firstEver || to <= kept) return { ...base, known: false };
 
-      const rows = db
+      const rows = await db
         .prepare("SELECT * FROM reports WHERE status != 'hidden' AND started_at < ? AND last_activity_at >= ?")
         .all(to, from);
       const started = rows.filter((r) => r.started_at >= from);
       const confirmed = started.filter((r) => r.confirmed_at);
       const fixed = confirmed.filter((r) => r.closed_at || r.resolved_at);
-      const perArea = counted().map((a) => {
+      const perArea = (await counted()).map((a) => {
         const mine = rows.filter((r) => r.area === a.slug);
         return {
           area: a.slug,
@@ -181,7 +181,7 @@ export function createStats({ db, now }) {
           .sort((x, z) => z[svc].hours - x[svc].hours)
           .slice(0, 5)
           .map((a) => ({ area: a.area, hours: a[svc].hours, times: a[svc].times }));
-      const cuts = db
+      const cuts = await db
         .prepare("SELECT service, starts_at, ends_at FROM notices WHERE starts_at < ? AND ends_at > ?")
         .all(to, from);
       const cutHours = (svc) =>
@@ -217,11 +217,11 @@ export function createStats({ db, now }) {
 
     /* The last days in one neighbourhood, for its public page. Only counts
        and hours: nothing about who reported. */
-    areaHistory(area, days = 7) {
+    async areaHistory(area, days = 7) {
       const t = now();
       const first = startOfErbilDay(t) - (days - 1) * DAY;
       const dayStarts = Array.from({ length: days }, (_, i) => first + i * DAY);
-      const rows = db
+      const rows = await db
         .prepare("SELECT * FROM reports WHERE area = ? AND status != 'hidden' AND last_activity_at >= ?")
         .all(area, first);
       const out = {};
@@ -237,13 +237,13 @@ export function createStats({ db, now }) {
       return { days: dayStarts.map((d) => erbilDay(d + HOUR)), ...out };
     },
 
-    overview(service, days = 7) {
+    async overview(service, days = 7) {
       const t = now();
       const since = startOfErbilDay(t) - (days - 1) * DAY;
       const reports = (
         service
-          ? db.prepare("SELECT * FROM reports WHERE service = ? AND started_at >= ?").all(service, since)
-          : db.prepare("SELECT * FROM reports WHERE started_at >= ?").all(since)
+          ? await db.prepare("SELECT * FROM reports WHERE service = ? AND started_at >= ?").all(service, since)
+          : await db.prepare("SELECT * FROM reports WHERE started_at >= ?").all(since)
       ).filter((r) => r.status !== "hidden");
 
       // reports started per day, split by service
@@ -267,25 +267,27 @@ export function createStats({ db, now }) {
         problems.set(key, (problems.get(key) || 0) + 1);
       }
 
-      const confirmMinutes = reports.filter((r) => r.confirmed_at).map((r) => (r.confirmed_at - r.started_at) / MINUTE);
-      const fixMinutes = reports
+      const confirmMinutes = await await reports
+        .filter((r) => r.confirmed_at)
+        .map((r) => (r.confirmed_at - r.started_at) / MINUTE);
+      const fixMinutes = await await reports
         .map((r) => (r.closed_at || r.resolved_at ? ((r.closed_at || r.resolved_at) - r.started_at) / MINUTE : null))
         .filter((m) => m != null);
 
       // right now
       const live = (
         service
-          ? db
+          ? await db
               .prepare("SELECT * FROM reports WHERE service = ? AND status = 'open' AND last_activity_at > ?")
               .all(service, t - DAY)
-          : db.prepare("SELECT * FROM reports WHERE status = 'open' AND last_activity_at > ?").all(t - DAY)
+          : await db.prepare("SELECT * FROM reports WHERE status = 'open' AND last_activity_at > ?").all(t - DAY)
       ).filter((r) => {
         const confirmed = r.people >= 2 || r.team_confirmed;
         const alive = t - r.last_activity_at < (confirmed ? DAY : 6 * HOUR);
         return alive && r.fine < fineNeeded(r.people);
       });
       const outAreas = new Set(
-        live
+        await await live
           .filter((r) => isOutage(r.service, r.problem) && (r.people >= 2 || r.team_confirmed))
           .map((r) => r.service + ":" + r.area),
       );
@@ -293,14 +295,14 @@ export function createStats({ db, now }) {
       // private requests
       const reqSince = t - days * DAY;
       const requests = service
-        ? db.prepare("SELECT * FROM requests WHERE service = ? AND created_at >= ?").all(service, reqSince)
-        : db.prepare("SELECT * FROM requests WHERE created_at >= ?").all(reqSince);
-      const responseMinutes = requests
+        ? await db.prepare("SELECT * FROM requests WHERE service = ? AND created_at >= ?").all(service, reqSince)
+        : await db.prepare("SELECT * FROM requests WHERE created_at >= ?").all(reqSince);
+      const responseMinutes = await await requests
         .filter((r) => r.first_response_at)
         .map((r) => (r.first_response_at - r.created_at) / MINUTE);
 
       // who did what on the team
-      const activity = db
+      const activity = await db
         .prepare(
           `SELECT username, COUNT(*) n FROM audit_log
         WHERE at >= ? AND username IS NOT NULL AND action NOT LIKE 'login%' AND action != 'request.view'
@@ -314,25 +316,25 @@ export function createStats({ db, now }) {
         generatedAt: t,
         now: {
           openReports: live.length,
-          unconfirmed: live.filter((r) => r.people < 2 && !r.team_confirmed).length,
+          unconfirmed: (await live.filter((r) => r.people < 2 && !r.team_confirmed)).length,
           outAreas: outAreas.size,
-          newRequests: requests.filter((r) => r.status === "new").length,
-          pendingPhotos: db
+          newRequests: (await requests.filter((r) => r.status === "new")).length,
+          pendingPhotos: await db
             .prepare(
               `SELECT COUNT(*) FROM photos p JOIN reports r ON r.id = p.report_id
             WHERE p.status = 'pending' ${service ? "AND r.service = ?" : ""}`,
             )
             .pluck()
             .get(...(service ? [service] : [])),
-          subscribers: db.prepare("SELECT COUNT(*) FROM push_subscriptions").pluck().get(),
+          subscribers: await db.prepare("SELECT COUNT(*) FROM push_subscriptions").pluck().get(),
         },
         totals: {
           reports: reports.length,
-          people: reports.reduce((s, r) => s + r.people, 0),
-          confirmed: reports.filter((r) => r.people >= 2 || r.team_confirmed).length,
+          people: await reports.reduce((s, r) => s + r.people, 0),
+          confirmed: (await reports.filter((r) => r.people >= 2 || r.team_confirmed)).length,
           fixed: fixMinutes.length, // closed by the team or marked fixed by neighbours
           requests: requests.length,
-          requestsDone: requests.filter((r) => r.status === "done").length,
+          requestsDone: (await requests.filter((r) => r.status === "done")).length,
         },
         medians: {
           minutesToConfirm: median(confirmMinutes),
@@ -342,9 +344,7 @@ export function createStats({ db, now }) {
         perDay,
         perHour,
         areas: [...areas.values()].sort((a, b) => b.reports - a.reports || b.people - a.people),
-        quietAreas: counted()
-          .map((a) => a.slug)
-          .filter((slug) => !areas.has(slug)),
+        quietAreas: (await counted()).map((a) => a.slug).filter((slug) => !areas.has(slug)),
         problems: [...problems.entries()]
           .map(([key, count]) => {
             const [svc, problem] = key.split(":");
