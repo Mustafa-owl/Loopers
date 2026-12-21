@@ -20,7 +20,7 @@ if (process.argv.includes("--fresh")) {
   for (const f of [config.dbFile, config.dbFile + "-wal", config.dbFile + "-shm"]) fs.rmSync(f, { force: true });
 }
 
-const { db, close } = createApp(config);
+const { db, close } = await createApp(config);
 const now = Date.now();
 const MIN = 60_000;
 const dev = (n) => scramble("seed", "dev", "example-" + n);
@@ -346,7 +346,7 @@ db.prepare(
   WHERE no IS NULL`,
 ).run();
 
-close();
+await close();
 console.log(
   `seed: added ${REPORTS.length} current reports, 4 weeks of history, 2 planned cuts, 1 news item, 3 private requests and ${GENS.length} generators.`,
 );

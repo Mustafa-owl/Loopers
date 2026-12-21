@@ -405,14 +405,14 @@ export function createNewsfeed({
     newsId: r.news_id,
   });
 
-  function save(src, item, verdict) {
+  async function save(src, item, verdict) {
     const t = now();
-    const { lastInsertRowid } = db
+    const { id } = await db
       .prepare(
         `INSERT INTO news_suggestions (source_id, outlet, url, title, summary, lang, published, service, score, why, found_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
-      .run(
+      .get(
         src.id,
         src.name,
         item.url,
@@ -425,16 +425,16 @@ export function createNewsfeed({
         verdict.why.join("|"),
         t,
       );
-    db.prepare("UPDATE news_sources SET found_total = found_total + 1 WHERE id = ?").run(src.id);
-    return lastInsertRowid;
+    await db.prepare("UPDATE news_sources SET found_total = found_total + 1 WHERE id = ?").run(src.id);
+    return id;
   }
 
-  function publish(id, user, service) {
-    const s = db.prepare("SELECT * FROM news_suggestions WHERE id = ?").get(id);
+  async function publish(id, user, service) {
+    const s = await db.prepare("SELECT * FROM news_suggestions WHERE id = ?").get(id);
     if (!s) throw notFound();
     if (s.status !== "new") throw badRequest("alreadyDecided");
     const svc = service === "water" || service === "electricity" ? service : s.service || "electricity";
-    const news = content.createNews(user || { id: null, username: null }, svc, {
+    const news = await content.createNews(user || { id: null, username: null }, svc, {
       title: s.title,
       lang: s.lang || "en",
       url: s.url,
@@ -442,9 +442,11 @@ export function createNewsfeed({
       date: s.published,
       sum: s.summary ? { [s.lang || "en"]: s.summary } : undefined,
     });
-    db.prepare(
-      "UPDATE news_suggestions SET status = 'published', service = ?, decided_by = ?, decided_at = ?, news_id = ? WHERE id = ?",
-    ).run(svc, user ? user.id : null, now(), news.id, s.id);
+    await db
+      .prepare(
+        "UPDATE news_suggestions SET status = 'published', service = ?, decided_by = ?, decided_at = ?, news_id = ? WHERE id = ?",
+      )
+      .run(svc, user ? user.id : null, now(), news.id, s.id);
     return news;
   }
 
@@ -457,7 +459,7 @@ export function createNewsfeed({
         src.kind === "feed" ? itemsFrom(body, src.url) : linksFrom(body, src.url, src.link_pattern || "^https?://");
       let opened = 0;
       for (const item of list) {
-        if (seen.get(item.url)) continue;
+        if (await seen.get(item.url)) continue;
         // On a page, open only the links whose headline might be ours (or that have no text to judge)
         if (src.kind === "page" && item.title && looksLikeHeadline(item.title) && !mightBe(item.title)) continue;
         if (opened >= PER_SOURCE) break;
@@ -479,15 +481,15 @@ export function createNewsfeed({
         }
         story.date = dayOf(story.date, erbilDay(t));
         if (!story.title || story.date < oldest) continue;
-        if (sameTitle.get(src.name, clip(story.title, 200))) continue;
+        if (await sameTitle.get(src.name, clip(story.title, 200))) continue;
         stats.looked++;
         const verdict = judge(story, { trusted: !!src.trusted });
         if (!verdict) continue;
-        const id = save(src, story, verdict);
+        const id = await save(src, story, verdict);
         stats.found++;
-        if (verdict.clear && getSetting(db, "news_autopublish") === "1") {
-          publish(id, null, verdict.service);
-          audit.log(null, "news.auto", {
+        if (verdict.clear && (await getSetting(db, "news_autopublish")) === "1") {
+          await publish(id, null, verdict.service);
+          await audit.log(null, "news.auto", {
             targetType: "news",
             service: verdict.service,
             detail: { title: story.title, outlet: src.name },
@@ -495,17 +497,13 @@ export function createNewsfeed({
           stats.published++;
         }
       }
-      db.prepare("UPDATE news_sources SET last_checked_at = ?, last_ok_at = ?, last_error = NULL WHERE id = ?").run(
-        t,
-        t,
-        src.id,
-      );
+      await db
+        .prepare("UPDATE news_sources SET last_checked_at = ?, last_ok_at = ?, last_error = NULL WHERE id = ?")
+        .run(t, t, src.id);
     } catch (e) {
-      db.prepare("UPDATE news_sources SET last_checked_at = ?, last_error = ? WHERE id = ?").run(
-        t,
-        clip(e.name === "AbortError" ? "timed out" : e.message, 160),
-        src.id,
-      );
+      await db
+        .prepare("UPDATE news_sources SET last_checked_at = ?, last_error = ? WHERE id = ?")
+        .run(t, clip(e.name === "AbortError" ? "timed out" : e.message, 160), src.id);
       stats.failed++;
     }
   }
@@ -519,9 +517,9 @@ export function createNewsfeed({
       if (running) return running;
       running = (async () => {
         const stats = { looked: 0, found: 0, published: 0, failed: 0 };
-        for (const src of db.prepare("SELECT * FROM news_sources WHERE active = 1 ORDER BY id").all())
+        for (const src of await db.prepare("SELECT * FROM news_sources WHERE active = 1 ORDER BY id").all())
           await checkSource(src, stats);
-        if (stats.found) live.publish("news-suggestions", {}, { teamOnly: true });
+        if (stats.found) await live.publish("news-suggestions", {}, { teamOnly: true });
         return stats;
       })().finally(() => {
         running = null;
@@ -530,39 +528,38 @@ export function createNewsfeed({
     },
 
     // Staff see their own service's; admins see both, or one. 40 at a time.
-    suggestionsPage(user, { status = "new", service = null, offset = 0 } = {}) {
+    async suggestionsPage(user, { status = "new", service = null, offset = 0 } = {}) {
       if (user.role !== "admin") service = user.service;
       if (!["new", "published", "dismissed"].includes(status)) status = "new";
       const w = `status = ? ${service ? "AND service = ?" : ""}`,
         args = service ? [status, service] : [status];
-      const rows = db
+      const rows = await db
         .prepare(`SELECT * FROM news_suggestions WHERE ${w} ORDER BY published DESC, score DESC LIMIT 40 OFFSET ?`)
         .all(...args, offset);
       return {
         suggestions: rows.map(suggestionOut),
-        total: db
+        total: await db
           .prepare(`SELECT COUNT(*) FROM news_suggestions WHERE ${w}`)
           .pluck()
           .get(...args),
       };
     },
-    suggestions(user, opts) {
-      return this.suggestionsPage(user, opts).suggestions;
+    async suggestions(user, opts) {
+      return (await this.suggestionsPage(user, opts)).suggestions;
     },
 
-    decide(user, id, { action, service } = {}) {
-      const s = db.prepare("SELECT * FROM news_suggestions WHERE id = ?").get(Number(id));
+    async decide(user, id, { action, service } = {}) {
+      const s = await db.prepare("SELECT * FROM news_suggestions WHERE id = ?").get(Number(id));
       if (!s) throw notFound();
       if (user.role !== "admin" && s.service !== user.service) throw forbidden("otherService");
-      if (action === "publish") return { news: publish(s.id, user, user.role === "admin" ? service : user.service) };
+      if (action === "publish")
+        return { news: await publish(s.id, user, user.role === "admin" ? service : user.service) };
       if (action === "dismiss") {
         if (s.status !== "new") throw badRequest("alreadyDecided");
-        db.prepare("UPDATE news_suggestions SET status = 'dismissed', decided_by = ?, decided_at = ? WHERE id = ?").run(
-          user.id,
-          now(),
-          s.id,
-        );
-        audit.log(user, "news.dismiss", {
+        await db
+          .prepare("UPDATE news_suggestions SET status = 'dismissed', decided_by = ?, decided_at = ? WHERE id = ?")
+          .run(user.id, now(), s.id);
+        await audit.log(user, "news.dismiss", {
           targetType: "news",
           service: s.service,
           detail: { title: s.title, outlet: s.outlet },
@@ -573,9 +570,9 @@ export function createNewsfeed({
     },
 
     /* ---- the list of sources (admins) ---- */
-    sources: () => db.prepare("SELECT * FROM news_sources ORDER BY id").all().map(sourceOut),
+    sources: async () => (await db.prepare("SELECT * FROM news_sources ORDER BY id").all()).map(sourceOut),
 
-    addSource(user, input) {
+    async addSource(user, input) {
       const name = clip(input.name, 60);
       const url = clip(input.url, 300);
       if (!name) throw badRequest("needSiteName");
@@ -590,47 +587,61 @@ export function createNewsfeed({
           throw badRequest("badPattern");
         }
       }
-      const { lastInsertRowid } = db
-        .prepare("INSERT INTO news_sources (name, url, kind, link_pattern, trusted) VALUES (?, ?, ?, ?, ?)")
-        .run(name, url, kind, pattern, input.trusted ? 1 : 0);
-      audit.log(user, "newsSource.add", { targetType: "newsSource", targetId: lastInsertRowid, detail: { name, url } });
-      return sourceOut(db.prepare("SELECT * FROM news_sources WHERE id = ?").get(lastInsertRowid));
+      const { id } = await db
+        .prepare(
+          "INSERT INTO news_sources (name, url, kind, link_pattern, trusted) VALUES (?, ?, ?, ?, ?) RETURNING id",
+        )
+        .get(name, url, kind, pattern, input.trusted ? 1 : 0);
+      await audit.log(user, "newsSource.add", {
+        targetType: "newsSource",
+        targetId: id,
+        detail: { name, url },
+      });
+      return sourceOut(await db.prepare("SELECT * FROM news_sources WHERE id = ?").get(id));
     },
 
-    updateSource(user, id, input) {
-      const src = db.prepare("SELECT * FROM news_sources WHERE id = ?").get(Number(id));
+    async updateSource(user, id, input) {
+      const src = await db.prepare("SELECT * FROM news_sources WHERE id = ?").get(Number(id));
       if (!src) throw notFound();
       const active = input.active === undefined ? src.active : input.active ? 1 : 0;
       const trusted = input.trusted === undefined ? src.trusted : input.trusted ? 1 : 0;
-      db.prepare("UPDATE news_sources SET active = ?, trusted = ? WHERE id = ?").run(active, trusted, src.id);
-      audit.log(user, "newsSource.update", {
+      await db.prepare("UPDATE news_sources SET active = ?, trusted = ? WHERE id = ?").run(active, trusted, src.id);
+      await audit.log(user, "newsSource.update", {
         targetType: "newsSource",
         targetId: src.id,
         detail: { name: src.name, active: !!active, trusted: !!trusted },
       });
-      return sourceOut(db.prepare("SELECT * FROM news_sources WHERE id = ?").get(src.id));
+      return sourceOut(await db.prepare("SELECT * FROM news_sources WHERE id = ?").get(src.id));
     },
 
-    removeSource(user, id) {
-      const src = db.prepare("SELECT * FROM news_sources WHERE id = ?").get(Number(id));
+    async removeSource(user, id) {
+      const src = await db.prepare("SELECT * FROM news_sources WHERE id = ?").get(Number(id));
       if (!src) throw notFound();
-      db.prepare("DELETE FROM news_sources WHERE id = ?").run(src.id);
-      audit.log(user, "newsSource.remove", { targetType: "newsSource", targetId: src.id, detail: { name: src.name } });
+      await db.prepare("DELETE FROM news_sources WHERE id = ?").run(src.id);
+      await audit.log(user, "newsSource.remove", {
+        targetType: "newsSource",
+        targetId: src.id,
+        detail: { name: src.name },
+      });
       return { removed: true };
     },
 
-    autopublish: () => getSetting(db, "news_autopublish") === "1",
-    setAutopublish(user, on) {
-      setSetting(db, "news_autopublish", on ? "1" : "0");
-      audit.log(user, "news.autopublish", { detail: { on: !!on } });
+    autopublish: async () => (await getSetting(db, "news_autopublish")) === "1",
+    async setAutopublish(user, on) {
+      await setSetting(db, "news_autopublish", on ? "1" : "0");
+      await audit.log(user, "news.autopublish", { detail: { on: !!on } });
       return { on: !!on };
     },
 
     // Dismissed suggestions are forgotten after 60 days (the link stays known, so it isn't suggested again)
-    prune() {
-      return db
-        .prepare("UPDATE news_suggestions SET title = '', summary = NULL WHERE status = 'dismissed' AND decided_at < ?")
-        .run(now() - 60 * 86400e3).changes;
+    async prune() {
+      return (
+        await db
+          .prepare(
+            "UPDATE news_suggestions SET title = '', summary = NULL WHERE status = 'dismissed' AND decided_at < ?",
+          )
+          .run(now() - 60 * 86400e3)
+      ).changes;
     },
   };
 }

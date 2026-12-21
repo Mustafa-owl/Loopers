@@ -41,18 +41,18 @@ export function createContent({ db, live, push, audit, now }) {
 
   const getNotice = db.prepare("SELECT * FROM notices WHERE id = ?");
 
-  function ownNotice(user, id) {
-    const n = getNotice.get(String(id));
+  async function ownNotice(user, id) {
+    const n = await getNotice.get(String(id));
     if (!n) throw notFound();
     if (user.role !== "admin" && n.service !== user.service) throw forbidden("notYours");
     return n;
   }
 
   // Alert now if the cut starts soon; otherwise the hourly job does it later.
-  function maybeAlert(row) {
+  async function maybeAlert(row) {
     if (row.alerted_at || row.ends_at < now() || row.starts_at - now() > ALERT_AHEAD) return;
-    db.prepare("UPDATE notices SET alerted_at = ? WHERE id = ?").run(now(), row.id);
-    push
+    await db.prepare("UPDATE notices SET alerted_at = ? WHERE id = ?").run(now(), row.id);
+    await await push
       .plannedCut({ ...noticeOut(row), id: row.id + ":" + row.starts_at })
       .catch((e) => console.error("[push] planned cut alert failed:", e.message));
   }
@@ -94,27 +94,26 @@ export function createContent({ db, live, push, audit, now }) {
   }
 
   const getNews = db.prepare("SELECT * FROM news WHERE id = ?");
-  function ownNews(user, id) {
-    const n = getNews.get(String(id));
+  async function ownNews(user, id) {
+    const n = await getNews.get(String(id));
     if (!n) throw notFound();
     if (user.role !== "admin" && n.service !== user.service) throw forbidden("notYours");
     return n;
   }
 
   return {
-    publicNotices() {
-      return db
-        .prepare("SELECT * FROM notices WHERE ends_at > ? ORDER BY starts_at")
-        .all(now() - HOUR)
-        .map(noticeOut);
+    async publicNotices() {
+      return (await db.prepare("SELECT * FROM notices WHERE ends_at > ? ORDER BY starts_at").all(now() - HOUR)).map(
+        noticeOut,
+      );
     },
-    teamNotices(service) {
+    async teamNotices(service) {
       const since = now() - 30 * DAY;
       const rows = service
-        ? db
+        ? await db
             .prepare("SELECT * FROM notices WHERE service = ? AND ends_at > ? ORDER BY starts_at DESC")
             .all(service, since)
-        : db.prepare("SELECT * FROM notices WHERE ends_at > ? ORDER BY starts_at DESC").all(since);
+        : await db.prepare("SELECT * FROM notices WHERE ends_at > ? ORDER BY starts_at DESC").all(since);
       return rows.map((n) => ({
         ...noticeOut(n),
         alertedAt: n.alerted_at,
@@ -123,175 +122,183 @@ export function createContent({ db, live, push, audit, now }) {
       }));
     },
 
-    createNotice(user, service, input) {
+    async createNotice(user, service, input) {
       const n = readNotice(input);
       const id = newId("n");
       const t = now();
-      db.prepare(
-        `INSERT INTO notices (id, service, areas, starts_at, ends_at, reason, source, created_by, created_at, updated_at)
+      await db
+        .prepare(
+          `INSERT INTO notices (id, service, areas, starts_at, ends_at, reason, source, created_by, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        id,
-        service,
-        JSON.stringify(n.areas),
-        n.from,
-        n.to,
-        JSON.stringify(n.reason),
-        n.source ? JSON.stringify(n.source) : null,
-        user.id,
-        t,
-        t,
-      );
-      audit.log(user, "notice.create", {
+        )
+        .run(
+          id,
+          service,
+          JSON.stringify(n.areas),
+          n.from,
+          n.to,
+          JSON.stringify(n.reason),
+          n.source ? JSON.stringify(n.source) : null,
+          user.id,
+          t,
+          t,
+        );
+      await audit.log(user, "notice.create", {
         targetType: "notice",
         targetId: id,
         service,
         detail: { areas: n.areas, from: n.from, to: n.to },
       });
-      const row = getNotice.get(id);
-      maybeAlert(row);
-      live.publish("notices", { service, id });
+      const row = await getNotice.get(id);
+      await maybeAlert(row);
+      await live.publish("notices", { service, id });
       return noticeOut(row);
     },
 
-    updateNotice(user, id, input) {
-      const cur = ownNotice(user, id);
+    async updateNotice(user, id, input) {
+      const cur = await ownNotice(user, id);
       const n = readNotice(input);
       const moved = n.from !== cur.starts_at;
-      db.prepare(
-        `UPDATE notices SET areas = ?, starts_at = ?, ends_at = ?, reason = ?, source = ?, updated_at = ?
+      await db
+        .prepare(
+          `UPDATE notices SET areas = ?, starts_at = ?, ends_at = ?, reason = ?, source = ?, updated_at = ?
         ${moved ? ", alerted_at = NULL" : ""} WHERE id = ?`,
-      ).run(
-        JSON.stringify(n.areas),
-        n.from,
-        n.to,
-        JSON.stringify(n.reason),
-        n.source ? JSON.stringify(n.source) : null,
-        now(),
-        cur.id,
-      );
-      audit.log(user, "notice.update", {
+        )
+        .run(
+          JSON.stringify(n.areas),
+          n.from,
+          n.to,
+          JSON.stringify(n.reason),
+          n.source ? JSON.stringify(n.source) : null,
+          now(),
+          cur.id,
+        );
+      await audit.log(user, "notice.update", {
         targetType: "notice",
         targetId: cur.id,
         service: cur.service,
         detail: { areas: n.areas, from: n.from, to: n.to },
       });
-      const row = getNotice.get(cur.id);
-      maybeAlert(row);
-      live.publish("notices", { service: cur.service, id: cur.id });
+      const row = await getNotice.get(cur.id);
+      await maybeAlert(row);
+      await live.publish("notices", { service: cur.service, id: cur.id });
       return noticeOut(row);
     },
 
-    deleteNotice(user, id) {
-      const cur = ownNotice(user, id);
+    async deleteNotice(user, id) {
+      const cur = await ownNotice(user, id);
       if (user.role === "staff" && cur.created_by !== user.id) throw forbidden("supervisorOnly");
-      db.prepare("DELETE FROM notices WHERE id = ?").run(cur.id);
-      audit.log(user, "notice.delete", {
+      await db.prepare("DELETE FROM notices WHERE id = ?").run(cur.id);
+      await audit.log(user, "notice.delete", {
         targetType: "notice",
         targetId: cur.id,
         service: cur.service,
         detail: { areas: fromJson(cur.areas, []) },
       });
-      live.publish("notices", { service: cur.service, id: cur.id });
+      await live.publish("notices", { service: cur.service, id: cur.id });
     },
 
     // Called by the hourly job: alert for cuts that are now close
-    alertUpcoming() {
-      const rows = db
+    async alertUpcoming() {
+      const rows = await db
         .prepare("SELECT * FROM notices WHERE alerted_at IS NULL AND ends_at > ? AND starts_at < ?")
         .all(now(), now() + ALERT_AHEAD);
-      rows.forEach(maybeAlert);
+      await Promise.all(rows.map((row) => maybeAlert(row)));
       return rows.length;
     },
 
     // The newest 30 travel with the live state; older ones come a page at a time (newsPage)
-    publicNews() {
-      return db.prepare("SELECT * FROM news ORDER BY date DESC, created_at DESC LIMIT 30").all().map(newsOut);
+    async publicNews() {
+      return (await db.prepare("SELECT * FROM news ORDER BY date DESC, created_at DESC LIMIT 30").all()).map(newsOut);
     },
-    newsCount(service = null) {
+    async newsCount(service = null) {
       return service
-        ? db.prepare("SELECT COUNT(*) FROM news WHERE service = ?").pluck().get(service)
-        : db.prepare("SELECT COUNT(*) FROM news").pluck().get();
+        ? await db.prepare("SELECT COUNT(*) FROM news WHERE service = ?").pluck().get(service)
+        : await db.prepare("SELECT COUNT(*) FROM news").pluck().get();
     },
-    newsPage({ service = null, offset = 0, limit = 30 } = {}) {
-      const rows = db
+    async newsPage({ service = null, offset = 0, limit = 30 } = {}) {
+      const rows = await db
         .prepare(
           `SELECT * FROM news ${service ? "WHERE service = ?" : ""} ORDER BY date DESC, created_at DESC LIMIT ? OFFSET ?`,
         )
         .all(...(service ? [service] : []), limit, offset);
-      return { items: rows.map(newsOut), total: this.newsCount(service) };
+      return { items: rows.map(newsOut), total: await this.newsCount(service) };
     },
-    teamNews(service, { offset = 0 } = {}) {
-      return this.newsPage({ service, offset, limit: 60 }).items;
+    async teamNews(service, { offset = 0 } = {}) {
+      return (await this.newsPage({ service, offset, limit: 60 })).items;
     },
 
-    createNews(user, service, input) {
+    async createNews(user, service, input) {
       const n = readNews(input);
       const id = newId("w");
       const t = now();
-      db.prepare(
-        `INSERT INTO news (id, service, date, outlet, url, title, lang, heads, summary, created_by, created_at, updated_at)
+      await db
+        .prepare(
+          `INSERT INTO news (id, service, date, outlet, url, title, lang, heads, summary, created_by, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        id,
-        service,
-        n.date,
-        n.outlet,
-        n.url,
-        n.title,
-        n.lang,
-        n.heads ? JSON.stringify(n.heads) : null,
-        n.summary ? JSON.stringify(n.summary) : null,
-        user.id,
-        t,
-        t,
-      );
-      audit.log(user, "news.create", { targetType: "news", targetId: id, service, detail: { title: n.title } });
-      live.publish("news", { service, id });
-      return newsOut(getNews.get(id));
+        )
+        .run(
+          id,
+          service,
+          n.date,
+          n.outlet,
+          n.url,
+          n.title,
+          n.lang,
+          n.heads ? JSON.stringify(n.heads) : null,
+          n.summary ? JSON.stringify(n.summary) : null,
+          user.id,
+          t,
+          t,
+        );
+      await audit.log(user, "news.create", { targetType: "news", targetId: id, service, detail: { title: n.title } });
+      await live.publish("news", { service, id });
+      return newsOut(await getNews.get(id));
     },
 
-    updateNews(user, id, input) {
-      const cur = ownNews(user, id);
+    async updateNews(user, id, input) {
+      const cur = await ownNews(user, id);
       const n = readNews(input);
-      db.prepare(
-        "UPDATE news SET date = ?, outlet = ?, url = ?, title = ?, lang = ?, heads = ?, summary = ?, updated_at = ? WHERE id = ?",
-      ).run(
-        n.date,
-        n.outlet,
-        n.url,
-        n.title,
-        n.lang,
-        n.heads ? JSON.stringify(n.heads) : null,
-        n.summary ? JSON.stringify(n.summary) : null,
-        now(),
-        cur.id,
-      );
-      audit.log(user, "news.update", {
+      await db
+        .prepare(
+          "UPDATE news SET date = ?, outlet = ?, url = ?, title = ?, lang = ?, heads = ?, summary = ?, updated_at = ? WHERE id = ?",
+        )
+        .run(
+          n.date,
+          n.outlet,
+          n.url,
+          n.title,
+          n.lang,
+          n.heads ? JSON.stringify(n.heads) : null,
+          n.summary ? JSON.stringify(n.summary) : null,
+          now(),
+          cur.id,
+        );
+      await audit.log(user, "news.update", {
         targetType: "news",
         targetId: cur.id,
         service: cur.service,
         detail: { title: n.title },
       });
-      live.publish("news", { service: cur.service, id: cur.id });
-      return newsOut(getNews.get(cur.id));
+      await live.publish("news", { service: cur.service, id: cur.id });
+      return newsOut(await getNews.get(cur.id));
     },
 
-    deleteNews(user, id) {
-      const cur = ownNews(user, id);
+    async deleteNews(user, id) {
+      const cur = await ownNews(user, id);
       if (user.role === "staff" && cur.created_by !== user.id) throw forbidden("supervisorOnly");
-      db.prepare("DELETE FROM news WHERE id = ?").run(cur.id);
-      audit.log(user, "news.delete", {
+      await db.prepare("DELETE FROM news WHERE id = ?").run(cur.id);
+      await audit.log(user, "news.delete", {
         targetType: "news",
         targetId: cur.id,
         service: cur.service,
         detail: { title: cur.title },
       });
-      live.publish("news", { service: cur.service, id: cur.id });
+      await live.publish("news", { service: cur.service, id: cur.id });
     },
 
-    prune() {
-      return db.prepare("DELETE FROM notices WHERE ends_at < ?").run(now() - 90 * DAY).changes;
+    async prune() {
+      return (await db.prepare("DELETE FROM notices WHERE ends_at < ?").run(now() - 90 * DAY)).changes;
     },
   };
 }

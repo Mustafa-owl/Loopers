@@ -22,13 +22,13 @@ async function generator(status = "running") {
   return made.body.generator.id;
 }
 // straight from the service: /api/state is cached until something changes through the API
-const checksOf = async (id) => app.services.generators.listPublic().find((g) => g.id === id).checks;
+const checksOf = async (id) => (await app.services.generators.listPublic()).find((g) => g.id === id).checks;
 // a neighbour at another address (the test clients all share 127.0.0.1)
-const elsewhere = (id, said, n) => {
+const elsewhere = async (id, said, n) => {
   const add = app.db.prepare(
     "INSERT INTO generator_checks (generator_id, device, ip_hash, said, at) VALUES (?, ?, ?, ?, ?)",
   );
-  for (let i = 0; i < n; i++) add.run(id, `dev-${++seq}`, `ip-${said}-${i}`, said, app.clock.t);
+  for (let i = 0; i < n; i++) await add.run(id, `dev-${++seq}`, `ip-${said}-${i}`, said, app.clock.t);
 };
 
 test("a tap counts, the same tap again takes it back, the other one changes it", async () => {
@@ -51,18 +51,18 @@ test("several phone codes from one address count once", async () => {
   const id = await generator();
   for (let i = 0; i < 5; i++) await app.client().post("/api/generators/check", { id, said: "off" });
   assert.deepEqual(await checksOf(id), { on: 0, off: 1 });
-  elsewhere(id, "off", 2);
+  await elsewhere(id, "off", 2);
   assert.deepEqual(await checksOf(id), { on: 0, off: 3 });
 });
 
 test("taps stop counting after 2 hours, and when the status changes", async () => {
   const id = await generator("off");
-  elsewhere(id, "on", 3);
+  await elsewhere(id, "on", 3);
   assert.deepEqual(await checksOf(id), { on: 3, off: 0 });
   app.advance(2 * HOUR + MIN);
   assert.deepEqual(await checksOf(id), { on: 0, off: 0 });
 
-  elsewhere(id, "on", 2);
+  await elsewhere(id, "on", 2);
   boss = await app.admin(); // two hours on, the old session has ended
   // the owner saving the same status again (new hours) leaves them counting
   await boss.patch("/api/team/generators/" + id, { generator: { status: "off", note: "later" } });
@@ -74,7 +74,7 @@ test("taps stop counting after 2 hours, and when the status changes", async () =
 
 test("the team sees the counts too, and removed generators can't be tapped", async () => {
   const id = await generator();
-  elsewhere(id, "off", 2);
+  await elsewhere(id, "off", 2);
   const list = (await boss.get("/api/team/generators")).body.generators;
   assert.deepEqual(list.find((g) => g.id === id).checks, { on: 0, off: 2 });
   await boss.patch("/api/team/generators/" + id, { generator: { status: "removed" } });
@@ -92,8 +92,8 @@ test("one phone can't tap more than 20 times an hour", async () => {
 
 test("housekeeping forgets taps after a day", async () => {
   const id = await generator();
-  elsewhere(id, "on", 2);
+  await elsewhere(id, "on", 2);
   app.advance(25 * HOUR);
-  app.services.generators.pruneChecks();
-  assert.equal(app.db.prepare("SELECT COUNT(*) AS n FROM generator_checks WHERE generator_id = ?").get(id).n, 0);
+  await app.services.generators.pruneChecks();
+  assert.equal((await app.db.prepare("SELECT COUNT(*) AS n FROM generator_checks WHERE generator_id = ?").get(id)).n, 0);
 });

@@ -31,8 +31,12 @@ export function clearSessionCookie(res) {
 
 // Attaches req.user if the cookie is good; doesn't block anything by itself.
 export function loadUser(users) {
-  return (req, _res, next) => {
-    req.user = users.fromToken(readCookie(req, COOKIE));
+  return async (req, _res, next) => {
+    try {
+      req.user = await users.fromToken(readCookie(req, COOKIE));
+    } catch (error) {
+      return next(error);
+    }
     next();
   };
 }

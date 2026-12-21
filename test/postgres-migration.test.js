@@ -1,18 +1,14 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const migration = path.join(ROOT, "netlify", "database", "migrations", "20261221000000_create-erbil-utilities.sql");
+import { migratePostgresDatabase } from "../server/db/migrate-postgres.js";
 
 test("the Netlify Postgres migration creates the full schema and seed data", async () => {
   const db = new PGlite();
 
   try {
-    await db.exec(fs.readFileSync(migration, "utf8"));
+    await migratePostgresDatabase(db);
+    await migratePostgresDatabase(db);
 
     const tables = await db.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename");
     const names = tables.rows.map((row) => row.tablename);
@@ -38,6 +34,7 @@ test("the Netlify Postgres migration creates the full schema and seed data", asy
       "reports",
       "request_notes",
       "requests",
+      "schema_migrations",
       "sessions",
       "settings",
       "sites",
@@ -53,6 +50,17 @@ test("the Netlify Postgres migration creates the full schema and seed data", asy
     assert.deepEqual(
       sources.rows.map((row) => row.name),
       ["964media", "KRG Ministry of Electricity", "Kurdistan24", "Rudaw", "Runaki", "Shafaq News"],
+    );
+
+    const columns = await db.query(
+      "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('session_no', 'spot_no') ORDER BY table_name",
+    );
+    assert.deepEqual(
+      columns.rows.map(({ table_name, column_name }) => [table_name, column_name]),
+      [
+        ["report_spots", "spot_no"],
+        ["sessions", "session_no"],
+      ],
     );
   } finally {
     await db.close();

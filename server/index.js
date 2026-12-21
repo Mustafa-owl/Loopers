@@ -5,11 +5,11 @@
 import { config } from "./config.js";
 import { createApp } from "./app.js";
 
-const { app, services, tidy, close } = createApp(config);
+const { app, services, tidy, close } = await createApp(config);
 
 // First start: there's nobody to sign in to the team page yet
-if (services.users.count() === 0) {
-  const password = services.users.createFirstAdmin({
+if ((await services.users.count()) === 0) {
+  const password = await services.users.createFirstAdmin({
     username: config.firstAdmin.username,
     password: config.firstAdmin.password || null,
   });
@@ -23,8 +23,8 @@ if (services.users.count() === 0) {
   }
 }
 
-tidy();
-const timer = setInterval(tidy, 10 * 60_000);
+await tidy();
+const timer = setInterval(() => void tidy(), 10 * 60_000);
 timer.unref();
 
 /* News from Rudaw, Kurdistan24 and the others: a first look a minute after
@@ -45,6 +45,7 @@ if (process.env.NEWS_FEED !== "off") {
   setInterval(look, 30 * 60_000).unref();
 }
 
+const smsInfo = await services.sms.info();
 const server = app.listen(config.port, config.host, () => {
   console.log(
     `Erbil Utilities is running on http://${config.host === "0.0.0.0" ? "localhost" : config.host}:${config.port}`,
@@ -53,7 +54,7 @@ const server = app.listen(config.port, config.host, () => {
     console.warn("  PUBLIC_URL isn't set. Push notification links and share previews need it.");
   if (config.isProduction && (!config.operatorName || !config.contactEmail))
     console.warn("  OPERATOR_NAME or CONTACT_EMAIL isn't set. The privacy page needs both before launch.");
-  if (!config.publicUrl && services.sms.info().enabled)
+  if (!config.publicUrl && smsInfo.enabled)
     console.warn("  Text alerts are on but PUBLIC_URL isn't set, so the stop link in each message won't work.");
 });
 
@@ -62,20 +63,29 @@ const server = app.listen(config.port, config.host, () => {
    so it still exits and systemd or Docker starts it again. */
 process.on("unhandledRejection", (err) => {
   console.error("[error] unhandled rejection:", err);
-  services.monitor.serverError(err, "unhandled rejection");
+  services.monitor.serverError(err, "unhandled rejection").catch((error) => console.error("[error] monitor failed:", error));
 });
 process.on("uncaughtException", (err) => {
   console.error("[error] uncaught exception:", err);
-  services.monitor.serverError(err, "uncaught exception");
+  services.monitor.serverError(err, "uncaught exception").catch((error) => console.error("[error] monitor failed:", error));
   process.exit(1);
 });
 
 // Stop cleanly on Ctrl+C or when systemd/Docker asks, so the database closes properly
-function shutdown(signal) {
+async function shutdown(signal) {
   console.log(`\n${signal}: closing…`);
-  server.close();
-  close();
-  setTimeout(() => process.exit(0), 200).unref();
+  await new Promise((resolve) => server.close(resolve));
+  await close();
 }
-process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () =>
+  shutdown("SIGINT").catch((err) => {
+    console.error("[error] shutdown failed:", err);
+    process.exitCode = 1;
+  }),
+);
+process.on("SIGTERM", () =>
+  shutdown("SIGTERM").catch((err) => {
+    console.error("[error] shutdown failed:", err);
+    process.exitCode = 1;
+  }),
+);

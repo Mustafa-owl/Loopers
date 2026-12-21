@@ -50,7 +50,9 @@ let app;
 before(async () => {
   app = await startTestApp({ fetch: fakeFetch });
   // Only the two sites above, so the test knows exactly what's there
-  app.db.prepare("UPDATE news_sources SET active = 0 WHERE name NOT IN ('Rudaw', 'KRG Ministry of Electricity')").run();
+  await app.db
+    .prepare("UPDATE news_sources SET active = 0 WHERE name NOT IN ('Rudaw', 'KRG Ministry of Electricity')")
+    .run();
 });
 after(async () => {
   await app.stop();
@@ -112,7 +114,7 @@ test("a run finds the right stories once, and only a person publishes them", asy
     "Minister visits new 132 kV substation",
   ]);
   assert.equal(body.suggestions.find((x) => x.title.startsWith("Drought")).service, "water");
-  assert.equal(app.db.prepare("SELECT COUNT(*) FROM news").pluck().get(), 0, "nothing is published by itself");
+  assert.equal(await app.db.prepare("SELECT COUNT(*) FROM news").pluck().get(), 0, "nothing is published by itself");
 
   // Again: nothing new, and nothing fetched twice
   calls = [];
@@ -181,7 +183,7 @@ test("admins: sources, broken sites, and publishing the clearest ones automatica
   const { body } = await boss.get("/api/team/news/sources");
   assert.match(body.sources.find((x) => x.name === "Broken").lastError, /404/);
   assert.equal(body.auto, true);
-  assert.equal(app.db.prepare("SELECT COUNT(*) FROM news WHERE title LIKE '%300 megawatts%'").pluck().get(), 1);
+  assert.equal(await app.db.prepare("SELECT COUNT(*) FROM news WHERE title LIKE '%300 megawatts%'").pluck().get(), 1);
   assert.equal((await boss.del(`/api/team/news/sources/${add.body.source.id}`)).status, 200);
 });
 

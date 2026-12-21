@@ -122,12 +122,12 @@ export function createMonitor({ db, now, version }) {
   const upsert = db.prepare(`
     INSERT INTO errors (fingerprint, source, message, place, detail, first_at, last_at, count)
     VALUES (@fingerprint, @source, @message, @place, @detail, @at, @at, 1)
-    ON CONFLICT(fingerprint) DO UPDATE SET last_at = excluded.last_at, count = count + 1, detail = excluded.detail`);
+    ON CONFLICT(fingerprint) DO UPDATE SET last_at = excluded.last_at, count = errors.count + 1, detail = excluded.detail`);
   const trim = db.prepare(
     "DELETE FROM errors WHERE fingerprint NOT IN (SELECT fingerprint FROM errors ORDER BY last_at DESC LIMIT ?)",
   );
 
-  function error(source, { message, place = "", detail = "" }) {
+  async function error(source, { message, place = "", detail = "" }) {
     const row = {
       source,
       message: clip(message, 300) || "(no message)",
@@ -141,8 +141,8 @@ export function createMonitor({ db, now, version }) {
       .digest("hex")
       .slice(0, 16);
     try {
-      upsert.run(row);
-      trim.run(MAX_ERROR_ROWS);
+      await upsert.run(row);
+      await trim.run(MAX_ERROR_ROWS);
     } catch (e) {
       // the database itself may be what's broken; the log still has it
       console.error("[monitor] couldn't save an error:", e.message);
@@ -150,17 +150,17 @@ export function createMonitor({ db, now, version }) {
   }
 
   // An error object from the server: the message, and the first few stack lines
-  function serverError(err, place) {
+  async function serverError(err, place) {
     const stack = String((err && err.stack) || "")
       .split("\n")
       .slice(1, 6)
       .map((l) => l.trim())
       .join("\n");
-    error("server", { message: (err && err.message) || String(err), place, detail: stack });
+    await error("server", { message: (err && err.message) || String(err), place, detail: stack });
   }
 
-  function recentErrors(limit = 50) {
-    return db
+  async function recentErrors(limit = 50) {
+    return await db
       .prepare(
         "SELECT source, message, place, detail, first_at AS firstAt, last_at AS lastAt, count FROM errors ORDER BY last_at DESC LIMIT ?",
       )
@@ -169,10 +169,10 @@ export function createMonitor({ db, now, version }) {
 
   /* ---------- health ---------- */
 
-  function health() {
+  async function health() {
     const problems = [];
     try {
-      db.prepare("SELECT 1").get();
+      await db.prepare("SELECT 1").get();
     } catch {
       problems.push("database");
     }
@@ -201,23 +201,23 @@ export function createMonitor({ db, now, version }) {
       lastTidy = now();
       tidyFailed = ok ? null : String((err && err.message) || err);
     },
-    clearErrors() {
-      return db.prepare("DELETE FROM errors").run().changes;
+    async clearErrors() {
+      return (await db.prepare("DELETE FROM errors").run()).changes;
     },
-    prune() {
-      return db.prepare("DELETE FROM errors WHERE last_at < ?").run(now() - 30 * 24 * 3600e3).changes;
+    async prune() {
+      return (await db.prepare("DELETE FROM errors WHERE last_at < ?").run(now() - 30 * 24 * 3600e3)).changes;
     },
-    summary(extra = {}) {
+    async summary(extra = {}) {
       const t = now();
       return {
-        ...health(),
+        ...(await health()),
         started,
         lastTidy,
         tidyFailed,
         node: process.version,
         memoryMb: Math.round(process.memoryUsage().rss / 1048576),
         lastHour: traffic(60),
-        errors: recentErrors(),
+        errors: await recentErrors(),
         at: t,
         ...extra,
       };

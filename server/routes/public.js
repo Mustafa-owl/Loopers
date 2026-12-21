@@ -47,19 +47,19 @@ export function publicRoutes(s) {
      evening can bring thousands of visitors; they all get the same answer. */
   let cached = null;
   let cachedAt = 0;
-  const state = () => {
+  const state = async () => {
     const t = s.now();
     if (!cached || t - cachedAt > 1000 || t < cachedAt) {
       cached = {
         ok: true,
         now: t,
-        reports: s.reports.listPublic(),
-        notices: s.content.publicNotices(),
-        news: s.content.publicNews(),
-        newsTotal: s.content.newsCount(),
-        popup: s.popups.current(),
-        generators: s.generators.listPublic(),
-        generatorPrices: s.generators.officialPrices(),
+        reports: await s.reports.listPublic(),
+        notices: await s.content.publicNotices(),
+        news: await s.content.publicNews(),
+        newsTotal: await s.content.newsCount(),
+        popup: await s.popups.current(),
+        generators: await s.generators.listPublic(),
+        generatorPrices: await s.generators.officialPrices(),
       };
       cachedAt = t;
     }
@@ -72,8 +72,8 @@ export function publicRoutes(s) {
   /* The same answer as text, and squeezed, made once per rebuild rather
      than once per visitor: after a change every open page asks at once. */
   let body = null;
-  const stateBody = () => {
-    const st = state();
+  const stateBody = async () => {
+    const st = await state();
     if (!body || body.of !== st) {
       const json = JSON.stringify(st);
       body = { of: st, json, gzip: zlib.gzipSync(json) };
@@ -83,10 +83,13 @@ export function publicRoutes(s) {
   s.onChange(forget);
 
   // Older team news, a page at a time: /api/news?offset=30
-  r.get("/news", (req, res) => {
+  r.get("/news", async (req, res) => {
     res.set("cache-control", "no-store").json({
       ok: true,
-      ...s.content.newsPage({ offset: intParam(req.query.offset, { min: 0, max: 100000, fallback: 0 }), limit: 30 }),
+      ...(await s.content.newsPage({
+        offset: intParam(req.query.offset, { min: 0, max: 100000, fallback: 0 }),
+        limit: 30,
+      })),
     });
   });
 
@@ -94,13 +97,13 @@ export function publicRoutes(s) {
      (both filters optional), or one cut: /api/cuts/<id>.ics. Phones that
      subscribe to the first ask again every hour. */
   const calLang = (req) => (LANGS.includes(req.query.lang) ? req.query.lang : "en");
-  r.get("/cuts.ics", (req, res) => {
+  r.get("/cuts.ics", async (req, res) => {
     const area = isArea(req.query.area) ? req.query.area : null;
     const service = isService(req.query.service) ? req.query.service : null;
     const lang = calLang(req);
-    const list = s.content
-      .publicNotices()
-      .filter((n) => (!service || n.service === service) && (!area || covers(n.areas, area)));
+    const list = await (
+      await s.content.publicNotices()
+    ).filter((n) => (!service || n.service === service) && (!area || covers(n.areas, area)));
     const name = "Erbil Utilities – " + (area ? areaName(area, lang) : "Erbil");
     res
       .set("content-type", "text/calendar; charset=utf-8")
@@ -115,8 +118,8 @@ export function publicRoutes(s) {
         }),
       );
   });
-  r.get("/cuts/:id.ics", (req, res) => {
-    const n = s.content.publicNotices().find((x) => x.id === req.params.id);
+  r.get("/cuts/:id.ics", async (req, res) => {
+    const n = await (await s.content.publicNotices()).find((x) => x.id === req.params.id);
     if (!n) return res.status(404).json({ ok: false, reason: "notFound" });
     const lang = calLang(req);
     res
@@ -125,8 +128,8 @@ export function publicRoutes(s) {
       .send(cutsCalendar([n], { lang, name: "Erbil Utilities", now: s.now() }));
   });
 
-  r.get("/state", (req, res) => {
-    const b = stateBody();
+  r.get("/state", async (req, res) => {
+    const b = await stateBody();
     res.set({
       "cache-control": "no-store",
       "content-type": "application/json; charset=utf-8",
@@ -137,84 +140,92 @@ export function publicRoutes(s) {
     else res.send(b.json);
   });
 
-  r.get("/mine", (req, res) => {
-    res.json({ ok: true, ...s.reports.mine(req.who.device) });
+  r.get("/mine", async (req, res) => {
+    res.json({ ok: true, ...(await s.reports.mine(req.who.device)) });
   });
 
-  r.post("/reports", (req, res) => {
+  r.post("/reports", async (req, res) => {
     // A filled-in hidden field means a bot. Pretend it worked, keep nothing.
     if (req.body.website) return res.json({ ok: true, id: "r_0", merged: false });
-    res.json({ ok: true, ...s.reports.create(req.body, req.who) });
+    res.json({ ok: true, ...(await s.reports.create(req.body, req.who)) });
   });
 
-  r.post("/reports/:id/photos", express.raw({ type: ["image/jpeg"], limit: PHOTO_RULES.maxBytes }), (req, res) => {
-    const report = s.reports.get(req.params.id);
-    const photo = s.photos.add(report, Buffer.isBuffer(req.body) ? req.body : null, req.who);
-    s.live.publish("photos", { service: report.service, id: photo.id }, { teamOnly: true });
-    res.status(201).json({ ok: true, photo });
+  r.post(
+    "/reports/:id/photos",
+    express.raw({ type: ["image/jpeg"], limit: PHOTO_RULES.maxBytes }),
+    async (req, res) => {
+      const report = await s.reports.get(req.params.id);
+      const photo = await s.photos.add(report, Buffer.isBuffer(req.body) ? req.body : null, req.who);
+      await s.live.publish("photos", { service: report.service, id: photo.id }, { teamOnly: true });
+      res.status(201).json({ ok: true, photo });
+    },
+  );
+
+  r.post("/votes", async (req, res) => {
+    res.json({ ok: true, ...(await s.reports.vote(req.body, req.who)) });
   });
 
-  r.post("/votes", (req, res) => {
-    res.json({ ok: true, ...s.reports.vote(req.body, req.who) });
-  });
-
-  r.post("/requests", (req, res) => {
+  r.post("/requests", async (req, res) => {
     if (req.body.website) return res.json({ ok: true, ref: "EU-000000" });
-    res.status(201).json({ ok: true, ...s.requests.create(req.body, req.who) });
+    res.status(201).json({ ok: true, ...(await s.requests.create(req.body, req.who)) });
   });
 
-  r.get("/requests/:ref", (req, res) => {
-    res.json({ ok: true, request: s.requests.status(req.params.ref, req.query.phone, req.who) });
+  r.get("/requests/:ref", async (req, res) => {
+    res.json({ ok: true, request: await s.requests.status(req.params.ref, req.query.phone, req.who) });
   });
 
-  r.get("/summary", (req, res) => {
+  r.get("/summary", async (req, res) => {
     res
       .set("cache-control", "public, max-age=300")
-      .json({ ok: true, summary: s.stats.citySummary(String(req.query.month || "")) });
+      .json({ ok: true, summary: await s.stats.citySummary(String(req.query.month || "")) });
   });
-  r.get("/areas/:slug/months", (req, res) => {
+  r.get("/areas/:slug/months", async (req, res) => {
     if (!isArea(req.params.slug)) return res.status(404).json({ ok: false, reason: "notFound" });
-    res.set("cache-control", "public, max-age=300").json({ ok: true, ...s.stats.areaMonths(req.params.slug, 6) });
+    res
+      .set("cache-control", "public, max-age=300")
+      .json({ ok: true, ...(await s.stats.areaMonths(req.params.slug, 6)) });
   });
-  r.get("/areas/:slug/history", (req, res) => {
+  r.get("/areas/:slug/history", async (req, res) => {
     if (!isArea(req.params.slug)) return res.status(404).json({ ok: false, reason: "notFound" });
-    res.set("cache-control", "public, max-age=60").json({ ok: true, history: s.stats.areaHistory(req.params.slug, 7) });
+    res
+      .set("cache-control", "public, max-age=60")
+      .json({ ok: true, history: await s.stats.areaHistory(req.params.slug, 7) });
   });
 
   /* ---------------- a generator owner's private link ----------------
      The key travels in the body, never the address, so it isn't kept in
      any log. A wrong key is 404, and tries are counted per address (generously: many phones share one address on mobile networks, and a key is far too long to guess).     */
-  const ownerKey = (req) => {
+  const ownerKey = async (req) => {
     const who = "addr:" + req.who.ip;
-    if (s.limits.count("genkey", who, 3600e3) >= 300) throw tooMany("wait");
-    s.limits.record("genkey", who);
+    if ((await s.limits.count("genkey", who, 3600e3)) >= 300) throw tooMany("wait");
+    await s.limits.record("genkey", who);
     return String((req.body && req.body.key) || "").slice(0, 100);
   };
-  r.post("/generators/mine", (req, res) => {
-    res.json({ ok: true, ...s.generators.forOwner(ownerKey(req)) });
+  r.post("/generators/mine", async (req, res) => {
+    res.json({ ok: true, ...(await s.generators.forOwner(await ownerKey(req))) });
   });
-  r.post("/generators/check", (req, res) => {
-    res.json({ ok: true, ...s.generators.check(req.body || {}, req.who) });
+  r.post("/generators/check", async (req, res) => {
+    res.json({ ok: true, ...(await s.generators.check(req.body || {}, req.who)) });
   });
-  r.post("/generators/update", (req, res) => {
-    res.json({ ok: true, generator: s.generators.ownerUpdate(ownerKey(req), req.body || {}) });
+  r.post("/generators/update", async (req, res) => {
+    res.json({ ok: true, generator: await s.generators.ownerUpdate(await ownerKey(req), req.body || {}) });
   });
 
   /* ---------------- native speakers checking the words ----------------
      The reviewer's link key travels in the body, like a generator owner's. */
-  const reviewerKey = (req) => {
+  const reviewerKey = async (req) => {
     const who = "addr:" + req.who.ip;
-    if (s.limits.count("wordkey", who, 3600e3) >= 1200) throw tooMany("wait");
-    s.limits.record("wordkey", who);
+    if ((await s.limits.count("wordkey", who, 3600e3)) >= 1200) throw tooMany("wait");
+    await s.limits.record("wordkey", who);
     return String((req.body && req.body.link) || "").slice(0, 100);
   };
-  r.post("/words/mine", (req, res) => res.json({ ok: true, ...s.words.mine(reviewerKey(req)) }));
-  r.post("/words/review", (req, res) =>
-    res.json({ ok: true, ...s.words.review(reviewerKey(req), (req.body && req.body.item) || {}) }),
+  r.post("/words/mine", async (req, res) => res.json({ ok: true, ...(await s.words.mine(await reviewerKey(req))) }));
+  r.post("/words/review", async (req, res) =>
+    res.json({ ok: true, ...(await s.words.review(await reviewerKey(req), (req.body && req.body.item) || {})) }),
   );
 
   /* ---------------- alerts by text / WhatsApp ---------------- */
-  r.get("/sms/info", (_req, res) => res.json({ ok: true, ...s.sms.info() }));
+  r.get("/sms/info", async (_req, res) => res.json({ ok: true, ...(await s.sms.info()) }));
   r.post("/sms/start", async (req, res, next) => {
     try {
       if (req.body.website) return res.json({ ok: true, sent: true });
@@ -230,45 +241,45 @@ export function publicRoutes(s) {
       next(err);
     }
   });
-  r.post("/sms/stop", (req, res) => res.json({ ok: true, ...s.sms.stop(req.body.key) }));
+  r.post("/sms/stop", async (req, res) => res.json({ ok: true, ...(await s.sms.stop(req.body.key)) }));
 
-  r.get("/live", (req, res) => s.live.connect(req, res));
+  r.get("/live", async (req, res) => await s.live.connect(req, res));
 
   r.get("/push/key", (_req, res) => res.json({ ok: true, key: s.push.publicKey }));
 
   // A phone subscribes once; 60 an hour from one address leaves room for a shared mobile address
-  r.post("/push/subscribe", (req, res) => {
-    if (s.limits.count("push:ip", req.who.ip, 3600e3) >= 60) throw tooMany("wait");
-    s.limits.record("push:ip", req.who.ip);
-    const { isNew, ...saved } = s.push.subscribe(req.body);
-    if (isNew) s.push.welcome(req.body.subscription.endpoint).catch(() => {});
+  r.post("/push/subscribe", async (req, res) => {
+    if ((await s.limits.count("push:ip", req.who.ip, 3600e3)) >= 60) throw tooMany("wait");
+    await s.limits.record("push:ip", req.who.ip);
+    const { isNew, ...saved } = await s.push.subscribe(req.body);
+    if (isNew) await s.push.welcome(req.body.subscription.endpoint).catch(() => {});
     res.json({ ok: true, ...saved });
   });
 
-  r.post("/push/unsubscribe", (req, res) => {
-    s.push.unsubscribe(req.body.endpoint);
+  r.post("/push/unsubscribe", async (req, res) => {
+    await s.push.unsubscribe(req.body.endpoint);
     res.json({ ok: true });
   });
 
-  r.post("/push/status", (req, res) => {
-    res.json({ ok: true, subscription: s.push.find(req.body.endpoint) });
+  r.post("/push/status", async (req, res) => {
+    res.json({ ok: true, subscription: await s.push.find(req.body.endpoint) });
   });
 
   /* Script errors from residents' pages, so the team hears about a broken
      page before a resident has to say so. Only the message, the page and
      the script line are kept; at most 10 an hour from one browser. */
-  r.post("/errors", (req, res) => {
+  r.post("/errors", async (req, res) => {
     const b = req.body || {};
     const who = req.who.device;
-    if (s.limits.count("jserr", who, 3600e3) >= 10) return res.status(204).end();
-    s.limits.record("jserr", who);
+    if ((await s.limits.count("jserr", who, 3600e3)) >= 10) return res.status(204).end();
+    await s.limits.record("jserr", who);
     const page = String(b.page || "").replace(/[?#].*$/, "");
     const at = b.file
       ? `${String(b.file)
           .replace(/^https?:\/\/[^/]+/, "")
           .replace(/\?.*$/, "")}:${Number(b.line) || 0}`
       : "";
-    s.monitor.error("browser", {
+    await s.monitor.error("browser", {
       message: b.message,
       place: [page, at].filter(Boolean).join(" "),
       detail: [b.stack, b.agent].filter(Boolean).join("\n"),
@@ -276,8 +287,8 @@ export function publicRoutes(s) {
     res.status(204).end();
   });
 
-  r.get("/health", (_req, res) => {
-    const h = s.monitor.health();
+  r.get("/health", async (_req, res) => {
+    const h = await s.monitor.health();
     res.status(h.ok ? 200 : 503).json({ ...h, live: s.live.size });
   });
 

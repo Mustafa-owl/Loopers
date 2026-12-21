@@ -7,6 +7,8 @@ import express from "express";
 import path from "node:path";
 import compression from "compression";
 import { openDatabase, getSetting, setSetting } from "./db/index.js";
+import { createAsyncSqliteDatabase } from "./db/async-sqlite.js";
+import { migratePostgresDatabase } from "./db/migrate-postgres.js";
 import { randomToken } from "./lib/crypto.js";
 import { createRateLimiter } from "./services/rate-limit.js";
 import { createAudit } from "./services/audit.js";
@@ -34,21 +36,26 @@ import { teamRoutes } from "./routes/team.js";
 import { chatRoutes } from "./routes/chats.js";
 import { createPages } from "./pages.js";
 
-export function createApp(config, { now = () => Date.now(), pushSend = null, smsSend = null } = {}) {
-  const db = openDatabase(config.dbFile);
+export async function createApp(
+  config,
+  { now = () => Date.now(), pushSend = null, smsSend = null, photoStore = null, databaseClient = null } = {},
+) {
+  if (databaseClient) await migratePostgresDatabase(databaseClient);
+  const rawDb = openDatabase(config.dbFile, { client: databaseClient });
+  const db = databaseClient ? rawDb : createAsyncSqliteDatabase(rawDb);
 
   // The key that scrambles addresses and device codes. Made once, then kept.
-  let secret = config.secretKey || getSetting(db, "secret_key");
+  let secret = config.secretKey || (await getSetting(db, "secret_key"));
   if (!secret) {
     secret = randomToken(32);
-    setSetting(db, "secret_key", secret);
+    await setSetting(db, "secret_key", secret);
   }
 
   const monitor = createMonitor({ db, now, version: config.version || "dev" });
   const limits = createRateLimiter({ db, now });
   const audit = createAudit({ db, now });
   const live = createLive();
-  const push = createPush({ db, config, now, send: pushSend });
+  const push = await createPush({ db, config, now, send: pushSend });
   const sms = createSms({ db, config, limits, now, send: smsSend });
   /* Alerts go out both ways: push to phones that have it, a text to
      numbers that asked for one. Same moments, same once-in-3-hours rule. */
@@ -65,7 +72,7 @@ export function createApp(config, { now = () => Date.now(), pushSend = null, sms
       return n;
     },
   };
-  const photos = createPhotos({ db, config, limits, now });
+  const photos = createPhotos({ db, config, limits, now, store: photoStore });
   const reports = createReports({ db, limits, live, push: alerts, audit, photos, now });
   const content = createContent({ db, live, push: alerts, audit, now });
   const requests = createRequests({ db, limits, live, audit, now });
@@ -132,10 +139,12 @@ export function createApp(config, { now = () => Date.now(), pushSend = null, sms
   app.use("/api", api);
 
   // Approved photos only. The file name is the photo's id.
-  app.get("/photos/:id.jpg", (req, res, next) => {
-    const photo = photos.get(req.params.id);
+  app.get("/photos/:id.jpg", async (req, res, next) => {
+    const photo = await photos.get(req.params.id);
     if (!photo || photo.status !== "approved") return next();
-    res.set("cache-control", "public, max-age=86400").type("image/jpeg").sendFile(photos.path(photo));
+    const image = await photos.read(photo);
+    if (!image) return next();
+    res.set("cache-control", "public, max-age=86400").type("image/jpeg").send(image);
   });
 
   const pages = createPages();
@@ -144,39 +153,41 @@ export function createApp(config, { now = () => Date.now(), pushSend = null, sms
 
   /* Housekeeping, every 10 minutes: alerts for cuts starting soon, and
      deleting what we promised to delete. */
-  function tidy() {
+  async function tidy() {
     try {
-      content.alertUpcoming();
-      reports.prune();
-      generators.pruneChecks();
-      requests.prune();
-      chats.prune();
-      newsfeed.prune();
-      popups.prune();
-      sms.prune();
-      users.pruneSessions();
-      limits.prune(2 * 24 * 3600e3);
-      audit.prune(365 * 24 * 3600e3);
-      content.prune();
-      photos.prune();
-      monitor.prune();
-      db.prepare("DELETE FROM alerts_sent WHERE sent_at < ?").run(now() - 24 * 3600e3);
-      monitor.tidied(true);
+      await content.alertUpcoming();
+      await reports.prune();
+      await generators.pruneChecks();
+      await requests.prune();
+      await chats.prune();
+      await newsfeed.prune();
+      await popups.prune();
+      await sms.prune();
+      await users.pruneSessions();
+      await limits.prune(2 * 24 * 3600e3);
+      await audit.prune(365 * 24 * 3600e3);
+      await content.prune();
+      await photos.prune();
+      await monitor.prune();
+      await db.prepare("DELETE FROM alerts_sent WHERE sent_at < ?").run(now() - 24 * 3600e3);
+      await monitor.tidied(true);
+      return true;
     } catch (err) {
       console.error("[tidy] failed:", err);
-      monitor.tidied(false, err);
-      monitor.serverError(err, "housekeeping");
+      await monitor.tidied(false, err);
+      await monitor.serverError(err, "housekeeping");
+      return false;
     }
   }
 
   return {
     app,
-    db,
+    db: rawDb,
     services,
     tidy,
-    close: () => {
+    close: async () => {
       live.close();
-      db.close();
+      await db.close();
     },
   };
 }

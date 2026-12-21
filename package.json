@@ -5,7 +5,7 @@
   "description": "Erbil Utilities: neighbours sharing power cuts and water problems. © 2026 NorthPoint Tech. All rights reserved.",
   "type": "module",
   "engines": {
-    "node": ">=20.12"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "start": "node server/index.js",

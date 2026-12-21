@@ -61,9 +61,9 @@ export function createPopups({ db, live, push, sms = null, audit, now }) {
 
   return {
     // The one to show now, or null
-    current() {
+    async current() {
       const t = now();
-      const p = db
+      const p = await db
         .prepare(
           "SELECT * FROM popups WHERE ended_at IS NULL AND starts_at <= ? AND ends_at > ? ORDER BY starts_at DESC, id DESC LIMIT 1",
         )
@@ -72,64 +72,66 @@ export function createPopups({ db, live, push, sms = null, audit, now }) {
     },
 
     // Newest first; `before` pages back through older ones
-    list({ before = null, limit = 20 } = {}) {
-      const rows = db
+    async list({ before = null, limit = 20 } = {}) {
+      const rows = await db
         .prepare(`SELECT * FROM popups ${before ? "WHERE id < ?" : ""} ORDER BY id DESC LIMIT ?`)
         .all(...(before ? [Number(before), limit + 1] : [limit + 1]));
       const more = rows.length > limit;
       return {
         popups: rows.slice(0, limit).map((p) => out(p)),
         more,
-        total: db.prepare("SELECT COUNT(*) FROM popups").pluck().get(),
+        total: await db.prepare("SELECT COUNT(*) FROM popups").pluck().get(),
       };
     },
 
     async create(user, input) {
       const p = read(input);
       const t = now();
-      const { lastInsertRowid: id } = db
+      const { id } = await db
         .prepare(
           `INSERT INTO popups (kind, title, body, link, starts_at, ends_at, created_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         )
-        .run(p.kind, JSON.stringify(p.title), p.body ? JSON.stringify(p.body) : null, p.link, p.from, p.to, user.id, t);
+        .get(p.kind, JSON.stringify(p.title), p.body ? JSON.stringify(p.body) : null, p.link, p.from, p.to, user.id, t);
       let pushed = null;
       if (input.push) {
         pushed = await push.broadcast({ id, kind: p.kind, title: p.title, body: p.body, link: p.link });
-        db.prepare("UPDATE popups SET pushed = ? WHERE id = ?").run(pushed, id);
+        await db.prepare("UPDATE popups SET pushed = ? WHERE id = ?").run(pushed, id);
       }
       let texted = null;
-      if (input.sms && sms && sms.info().enabled) texted = await sms.broadcast({ id, title: p.title, body: p.body });
-      audit.log(user, "popup.create", {
+      if (input.sms && sms && (await sms.info()).enabled)
+        texted = await sms.broadcast({ id, title: p.title, body: p.body });
+      await audit.log(user, "popup.create", {
         targetType: "popup",
         targetId: id,
         detail: { title: p.title.en || Object.values(p.title)[0], kind: p.kind, pushed, texted },
       });
-      live.publish("popup", { id });
-      return out(byId.get(id));
+      await live.publish("popup", { id });
+      return out(await byId.get(id));
     },
 
-    end(user, id) {
-      const p = byId.get(Number(id));
+    async end(user, id) {
+      const p = await byId.get(Number(id));
       if (!p) throw notFound();
       if (!p.ended_at) {
-        db.prepare("UPDATE popups SET ended_at = ?, ended_by = ? WHERE id = ?").run(now(), user.id, p.id);
-        audit.log(user, "popup.end", {
+        await db.prepare("UPDATE popups SET ended_at = ?, ended_by = ? WHERE id = ?").run(now(), user.id, p.id);
+        await audit.log(user, "popup.end", {
           targetType: "popup",
           targetId: p.id,
           detail: { title: fromJson(p.title).en || Object.values(fromJson(p.title))[0] },
         });
-        live.publish("popup", { id: p.id });
+        await live.publish("popup", { id: p.id });
       }
-      return out(byId.get(p.id));
+      return out(await byId.get(p.id));
     },
 
-    audienceSize: () => db.prepare("SELECT COUNT(*) FROM push_subscriptions WHERE general = 1").pluck().get(),
-    textSize: () => (sms && sms.info().enabled ? sms.count() : null),
+    audienceSize: async () =>
+      await db.prepare("SELECT COUNT(*) FROM push_subscriptions WHERE general = 1").pluck().get(),
+    textSize: async () => (sms && (await sms.info()).enabled ? await sms.count() : null),
 
     // Pop-ups that finished over a year ago are deleted
-    prune() {
-      return db.prepare("DELETE FROM popups WHERE ends_at < ?").run(now() - 365 * DAY).changes;
+    async prune() {
+      return (await db.prepare("DELETE FROM popups WHERE ends_at < ?").run(now() - 365 * DAY)).changes;
     },
   };
 }

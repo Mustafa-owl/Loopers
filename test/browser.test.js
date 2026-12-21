@@ -134,7 +134,7 @@ for (const lang of ["en", "ckb"]) {
     for (const e of errors) problems.push("script error: " + e);
     await ctx.close();
     // and the pages' own error reporter (core/errors.js) had nothing to send
-    for (const e of app.services.monitor.recentErrors().filter((x) => x.source === "browser"))
+    for (const e of (await app.services.monitor.recentErrors()).filter((x) => x.source === "browser"))
       problems.push(`reported by the page: ${e.place}: ${e.message}`);
     assert.deepEqual(problems, []);
   });
@@ -202,7 +202,7 @@ test("a script error on a page reaches the System screen", async (t) => {
   let found;
   for (let i = 0; i < 20 && !found; i++) {
     await page.waitForTimeout(100);
-    found = app.services.monitor.recentErrors().find((e) => /noSuchFunction/.test(e.message));
+    found = (await app.services.monitor.recentErrors()).find((e) => /noSuchFunction/.test(e.message));
   }
   await ctx.close();
   assert.ok(found, "the error was sent");

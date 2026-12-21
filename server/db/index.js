@@ -9,8 +9,10 @@ import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { paths } from "../config.js";
+import { createPostgresDatabase } from "./postgres.js";
 
-export function openDatabase(file) {
+export function openDatabase(file, { client = null } = {}) {
+  if (client) return createPostgresDatabase(client);
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);
   db.pragma("journal_mode = WAL"); // readers don't wait for writers
@@ -41,12 +43,12 @@ function migrate(db) {
 
 /* Small key/value store for things the app makes once and keeps, like the
    secret key and the push notification keys. */
-export function getSetting(db, key) {
+export async function getSetting(db, key) {
   return db.prepare("SELECT value FROM settings WHERE key = ?").pluck().get(key) ?? null;
 }
 
-export function setSetting(db, key, value) {
-  db.prepare(
+export async function setSetting(db, key, value) {
+  await db.prepare(
     "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   ).run(key, String(value));
 }

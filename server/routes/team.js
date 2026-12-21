@@ -108,191 +108,197 @@ export function teamRoutes(s) {
 
   /* ---------------- signing in ---------------- */
 
-  r.post("/login", (req, res) => {
-    const { token, user, expires } = s.users.login(req.body, req.who, req.get("user-agent"));
+  r.post("/login", async (req, res) => {
+    const { token, user, expires } = await s.users.login(req.body, req.who, req.get("user-agent"));
     setSessionCookie(res, token, expires);
     res.json({ ok: true, user, expires });
   });
 
-  r.post("/logout", (req, res) => {
-    if (req.user) s.audit.log(req.user, "logout");
-    s.users.logout(readCookie(req, COOKIE));
+  r.post("/logout", async (req, res) => {
+    if (req.user) await s.audit.log(req.user, "logout");
+    await s.users.logout(readCookie(req, COOKIE));
     clearSessionCookie(res);
     res.json({ ok: true });
   });
 
   r.use(requireUser);
 
-  r.get("/me", (req, res) => {
+  r.get("/me", async (req, res) => {
     const service = req.user.service || "electricity";
-    res.json({ ok: true, user: s.users.toPublic(req.user), colleagues: s.users.assignable(service) });
+    res.json({ ok: true, user: await s.users.toPublic(req.user), colleagues: await s.users.assignable(service) });
   });
 
-  r.post("/password", (req, res) => {
-    res.json({ ok: true, user: s.users.changePassword(req.user, req.body) });
+  r.post("/password", async (req, res) => {
+    res.json({ ok: true, user: await s.users.changePassword(req.user, req.body) });
   });
 
   /* ---------------- the day's work ---------------- */
 
-  r.get("/overview", (req, res) => {
+  r.get("/overview", async (req, res) => {
     const service = serviceFor(req);
     res.json({
       ok: true,
       now: Date.now(),
       service,
-      reports: s.reports.listForTeam(service, { days: intParam(req.query.days, { min: 1, max: 30, fallback: 7 }) }),
-      notices: s.content.teamNotices(service),
-      news: s.content.teamNews(service),
-      newsTotal: s.content.newsCount(service),
-      requests: s.requests.counts(service),
-      chats: s.chats.counts(req.user, service),
-      photos: s.photos.pending(service),
-      colleagues: s.users.assignable(service || req.user.service || "electricity"),
+      reports: await s.reports.listForTeam(service, {
+        days: intParam(req.query.days, { min: 1, max: 30, fallback: 7 }),
+      }),
+      notices: await s.content.teamNotices(service),
+      news: await s.content.teamNews(service),
+      newsTotal: await s.content.newsCount(service),
+      requests: await s.requests.counts(service),
+      chats: await s.chats.counts(req.user, service),
+      photos: await s.photos.pending(service),
+      colleagues: await s.users.assignable(service || req.user.service || "electricity"),
     });
   });
 
-  r.post("/reports/:id", (req, res) => {
-    res.json({ ok: true, report: s.reports.teamAction(req.user, req.params.id, req.body) });
+  r.post("/reports/:id", async (req, res) => {
+    res.json({ ok: true, report: await s.reports.teamAction(req.user, req.params.id, req.body) });
   });
 
-  r.get("/requests", (req, res) => {
+  r.get("/requests", async (req, res) => {
     const offset = intParam(req.query.offset, { min: 0, max: 100000, fallback: 0 });
     const status = req.query.status || "active";
     res.json({
       ok: true,
-      requests: s.requests.list(serviceFor(req), { status, offset }),
-      total: s.requests.count(serviceFor(req), { status }),
+      requests: await s.requests.list(serviceFor(req), { status, offset }),
+      total: await s.requests.count(serviceFor(req), { status }),
     });
   });
 
-  r.get("/requests/:id", (req, res) => {
-    res.json({ ok: true, request: s.requests.detail(req.user, req.params.id) });
+  r.get("/requests/:id", async (req, res) => {
+    res.json({ ok: true, request: await s.requests.detail(req.user, req.params.id) });
   });
 
-  r.patch("/requests/:id", (req, res) => {
-    res.json({ ok: true, request: s.requests.update(req.user, req.params.id, req.body) });
+  r.patch("/requests/:id", async (req, res) => {
+    res.json({ ok: true, request: await s.requests.update(req.user, req.params.id, req.body) });
   });
 
   /* ---------------- planned cuts and news ---------------- */
 
-  r.post("/notices", (req, res) => {
+  r.post("/notices", async (req, res) => {
     res.status(201).json({
       ok: true,
-      notice: s.content.createNotice(req.user, serviceFor(req, { required: true }), req.body.notice || {}),
+      notice: await s.content.createNotice(req.user, serviceFor(req, { required: true }), req.body.notice || {}),
     });
   });
-  r.put("/notices/:id", (req, res) => {
-    res.json({ ok: true, notice: s.content.updateNotice(req.user, req.params.id, req.body.notice || {}) });
+  r.put("/notices/:id", async (req, res) => {
+    res.json({ ok: true, notice: await s.content.updateNotice(req.user, req.params.id, req.body.notice || {}) });
   });
-  r.delete("/notices/:id", (req, res) => {
-    s.content.deleteNotice(req.user, req.params.id);
+  r.delete("/notices/:id", async (req, res) => {
+    await s.content.deleteNotice(req.user, req.params.id);
     res.json({ ok: true });
   });
 
   // Found on the news sites. These come before /news/:id so "suggestions" isn't taken for an id.
-  r.get("/news/suggestions", (req, res) => {
+  r.get("/news/suggestions", async (req, res) => {
     const service = req.user.role === "admin" ? serviceFor(req) : req.user.service;
     const offset = intParam(req.query.offset, { min: 0, max: 100000, fallback: 0 });
     res.json({
       ok: true,
-      ...s.newsfeed.suggestionsPage(req.user, { status: req.query.status, service, offset }),
-      auto: s.newsfeed.autopublish(),
+      ...(await s.newsfeed.suggestionsPage(req.user, { status: req.query.status, service, offset })),
+      auto: await s.newsfeed.autopublish(),
     });
   });
-  r.post("/news/suggestions/:id", (req, res) => {
-    res.json({ ok: true, ...s.newsfeed.decide(req.user, req.params.id, req.body) });
+  r.post("/news/suggestions/:id", async (req, res) => {
+    res.json({ ok: true, ...(await s.newsfeed.decide(req.user, req.params.id, req.body)) });
   });
   r.post("/news/check", requireRole("supervisor", "admin"), async (req, res, next) => {
     try {
-      s.audit.log(req.user, "news.check");
+      await s.audit.log(req.user, "news.check");
       res.json({ ok: true, result: await s.newsfeed.run() });
     } catch (err) {
       next(err);
     }
   });
-  r.get("/news/sources", requireRole("admin"), (_req, res) =>
-    res.json({ ok: true, sources: s.newsfeed.sources(), auto: s.newsfeed.autopublish() }),
+  r.get("/news/sources", requireRole("admin"), async (_req, res) =>
+    res.json({ ok: true, sources: await s.newsfeed.sources(), auto: await s.newsfeed.autopublish() }),
   );
-  r.post("/news/sources", requireRole("admin"), (req, res) =>
-    res.status(201).json({ ok: true, source: s.newsfeed.addSource(req.user, req.body.source || {}) }),
+  r.post("/news/sources", requireRole("admin"), async (req, res) =>
+    res.status(201).json({ ok: true, source: await s.newsfeed.addSource(req.user, req.body.source || {}) }),
   );
-  r.patch("/news/sources/:id", requireRole("admin"), (req, res) =>
-    res.json({ ok: true, source: s.newsfeed.updateSource(req.user, req.params.id, req.body) }),
+  r.patch("/news/sources/:id", requireRole("admin"), async (req, res) =>
+    res.json({ ok: true, source: await s.newsfeed.updateSource(req.user, req.params.id, req.body) }),
   );
-  r.delete("/news/sources/:id", requireRole("admin"), (req, res) =>
-    res.json({ ok: true, ...s.newsfeed.removeSource(req.user, req.params.id) }),
+  r.delete("/news/sources/:id", requireRole("admin"), async (req, res) =>
+    res.json({ ok: true, ...(await s.newsfeed.removeSource(req.user, req.params.id)) }),
   );
-  r.post("/news/auto", requireRole("admin"), (req, res) =>
-    res.json({ ok: true, ...s.newsfeed.setAutopublish(req.user, !!req.body.on) }),
+  r.post("/news/auto", requireRole("admin"), async (req, res) =>
+    res.json({ ok: true, ...(await s.newsfeed.setAutopublish(req.user, !!req.body.on)) }),
   );
 
   /* ---------------- neighbourhood generators ---------------- */
   /* the utilities' own places, for the maps */
-  r.get("/sites", (_req, res) => res.json({ ok: true, sites: s.sites.list() }));
-  r.post("/sites", (req, res) => res.status(201).json({ ok: true, site: s.sites.create(req.user, req.body || {}) }));
+  r.get("/sites", async (_req, res) => res.json({ ok: true, sites: await s.sites.list() }));
+  r.post("/sites", async (req, res) =>
+    res.status(201).json({ ok: true, site: await s.sites.create(req.user, req.body || {}) }),
+  );
   r.post("/sites/import", requireRole("admin"), async (req, res) =>
     res.json({ ok: true, ...(await s.sites.importOsm(req.user)) }),
   );
-  r.patch("/sites/:id", (req, res) =>
-    res.json({ ok: true, site: s.sites.update(req.user, req.params.id, req.body || {}) }),
+  r.patch("/sites/:id", async (req, res) =>
+    res.json({ ok: true, site: await s.sites.update(req.user, req.params.id, req.body || {}) }),
   );
-  r.delete("/sites/:id", (req, res) => {
-    s.sites.remove(req.user, req.params.id);
+  r.delete("/sites/:id", async (req, res) => {
+    await s.sites.remove(req.user, req.params.id);
     res.json({ ok: true });
   });
 
-  r.get("/generators", (_req, res) => {
-    res.json({ ok: true, generators: s.generators.listTeam(), prices: s.generators.teamPrices() });
+  r.get("/generators", async (_req, res) => {
+    res.json({ ok: true, generators: await s.generators.listTeam(), prices: await s.generators.teamPrices() });
   });
-  r.post("/generators", (req, res) => {
-    res.status(201).json({ ok: true, generator: s.generators.create(req.user, req.body.generator || {}) });
+  r.post("/generators", async (req, res) => {
+    res.status(201).json({ ok: true, generator: await s.generators.create(req.user, req.body.generator || {}) });
   });
-  r.post("/generators/prices", (req, res) => {
+  r.post("/generators/prices", async (req, res) => {
     res.json({
       ok: true,
-      official: s.generators.setOfficial(req.user, req.body || {}),
-      prices: s.generators.teamPrices(),
+      official: await s.generators.setOfficial(req.user, req.body || {}),
+      prices: await s.generators.teamPrices(),
     });
   });
-  r.delete("/generators/prices/:city/:month", (req, res) => {
-    s.generators.removeOfficial(req.user, req.params.city, req.params.month);
-    res.json({ ok: true, prices: s.generators.teamPrices() });
+  r.delete("/generators/prices/:city/:month", async (req, res) => {
+    await s.generators.removeOfficial(req.user, req.params.city, req.params.month);
+    res.json({ ok: true, prices: await s.generators.teamPrices() });
   });
-  r.patch("/generators/:id", (req, res) => {
-    res.json({ ok: true, generator: s.generators.update(req.user, req.params.id, req.body.generator || {}) });
+  r.patch("/generators/:id", async (req, res) => {
+    res.json({ ok: true, generator: await s.generators.update(req.user, req.params.id, req.body.generator || {}) });
   });
-  r.delete("/generators/:id", (req, res) => {
-    s.generators.remove(req.user, req.params.id);
+  r.delete("/generators/:id", async (req, res) => {
+    await s.generators.remove(req.user, req.params.id);
     res.json({ ok: true });
   });
-  r.post("/generators/:id/link", (req, res) => {
-    res.json({ ok: true, ...s.generators.newLink(req.user, req.params.id) });
+  r.post("/generators/:id/link", async (req, res) => {
+    res.json({ ok: true, ...(await s.generators.newLink(req.user, req.params.id)) });
   });
-  r.post("/generators/:id/unlink", (req, res) => {
-    s.generators.endLink(req.user, req.params.id);
+  r.post("/generators/:id/unlink", async (req, res) => {
+    await s.generators.endLink(req.user, req.params.id);
     res.json({ ok: true });
   });
 
   /* ---------------- native speakers (admins) ---------------- */
-  r.get("/words", requireRole("admin"), (req, res) => res.json({ ok: true, ...s.words.teamView(req.user) }));
-  r.post("/words/reviewers", requireRole("admin"), (req, res) =>
-    res.status(201).json({ ok: true, ...s.words.addReviewer(req.user, req.body || {}) }),
+  r.get("/words", requireRole("admin"), async (req, res) =>
+    res.json({ ok: true, ...(await s.words.teamView(req.user)) }),
   );
-  r.post("/words/reviewers/:id/link", requireRole("admin"), (req, res) =>
-    res.json({ ok: true, ...s.words.newLink(req.user, Number(req.params.id)) }),
+  r.post("/words/reviewers", requireRole("admin"), async (req, res) =>
+    res.status(201).json({ ok: true, ...(await s.words.addReviewer(req.user, req.body || {})) }),
   );
-  r.post("/words/reviewers/:id/end", requireRole("admin"), (req, res) => {
-    s.words.endReviewer(req.user, Number(req.params.id));
+  r.post("/words/reviewers/:id/link", requireRole("admin"), async (req, res) =>
+    res.json({ ok: true, ...(await s.words.newLink(req.user, Number(req.params.id))) }),
+  );
+  r.post("/words/reviewers/:id/end", requireRole("admin"), async (req, res) => {
+    await s.words.endReviewer(req.user, Number(req.params.id));
     res.json({ ok: true });
   });
 
   /* ---------------- pop-up messages (admins) ---------------- */
-  r.get("/popups", requireRole("admin"), (req, res) => {
+  r.get("/popups", requireRole("admin"), async (req, res) => {
     res.json({
       ok: true,
-      ...s.popups.list({ before: req.query.before || null }),
-      phones: s.popups.audienceSize(),
-      texts: s.popups.textSize(),
+      ...(await s.popups.list({ before: req.query.before || null })),
+      phones: await s.popups.audienceSize(),
+      texts: await s.popups.textSize(),
     });
   });
   r.post("/popups", requireRole("admin"), async (req, res, next) => {
@@ -302,98 +308,104 @@ export function teamRoutes(s) {
       next(err);
     }
   });
-  r.post("/popups/:id/end", requireRole("admin"), (req, res) => {
-    res.json({ ok: true, popup: s.popups.end(req.user, req.params.id) });
+  r.post("/popups/:id/end", requireRole("admin"), async (req, res) => {
+    res.json({ ok: true, popup: await s.popups.end(req.user, req.params.id) });
   });
 
   // the team's older news, 60 at a time
-  r.get("/news", (req, res) => {
+  r.get("/news", async (req, res) => {
     const service = serviceFor(req);
     res.json({
       ok: true,
-      ...s.content.newsPage({
+      ...(await s.content.newsPage({
         service,
         offset: intParam(req.query.offset, { min: 0, max: 100000, fallback: 0 }),
         limit: 60,
-      }),
+      })),
     });
   });
 
-  r.post("/news", (req, res) => {
+  r.post("/news", async (req, res) => {
     res.status(201).json({
       ok: true,
-      item: s.content.createNews(req.user, serviceFor(req, { required: true }), req.body.item || {}),
+      item: await s.content.createNews(req.user, serviceFor(req, { required: true }), req.body.item || {}),
     });
   });
-  r.put("/news/:id", (req, res) => {
-    res.json({ ok: true, item: s.content.updateNews(req.user, req.params.id, req.body.item || {}) });
+  r.put("/news/:id", async (req, res) => {
+    res.json({ ok: true, item: await s.content.updateNews(req.user, req.params.id, req.body.item || {}) });
   });
-  r.delete("/news/:id", (req, res) => {
-    s.content.deleteNews(req.user, req.params.id);
+  r.delete("/news/:id", async (req, res) => {
+    await s.content.deleteNews(req.user, req.params.id);
     res.json({ ok: true });
   });
 
   /* ---------------- photos ---------------- */
 
-  function ownPhoto(req) {
-    const photo = s.photos.get(req.params.id);
-    const report = photo && s.reports.get(photo.report_id);
+  async function ownPhoto(req) {
+    const photo = await s.photos.get(req.params.id);
+    const report = photo && (await s.reports.get(photo.report_id));
     if (!photo || !report) throw notFound();
     if (req.user.role !== "admin" && report.service !== req.user.service) throw forbidden("notYours");
     return { photo, report };
   }
 
-  r.get("/photos/:id", (req, res) => {
-    const { photo } = ownPhoto(req);
-    res.set("cache-control", "private, max-age=3600").type("image/jpeg").sendFile(s.photos.path(photo));
+  r.get("/photos/:id", async (req, res) => {
+    const { photo } = await ownPhoto(req);
+    const image = await s.photos.read(photo);
+    if (!image) throw notFound();
+    res.set("cache-control", "private, max-age=3600").type("image/jpeg").send(image);
   });
 
-  r.post("/photos/:id", (req, res) => {
-    const { photo, report } = ownPhoto(req);
+  r.post("/photos/:id", async (req, res) => {
+    const { photo, report } = await ownPhoto(req);
     const status = { approve: "approved", reject: "rejected" }[req.body.action];
     if (!status) throw badRequest();
-    s.photos.review(photo, status, req.user);
-    s.audit.log(req.user, "photo." + req.body.action, {
+    await s.photos.review(photo, status, req.user);
+    await s.audit.log(req.user, "photo." + req.body.action, {
       targetType: "photo",
       targetId: photo.id,
       service: report.service,
       detail: { report: report.id, area: report.area },
     });
-    s.live.publish("reports", { service: report.service, area: report.area, id: report.id });
-    s.live.publish("photos", { service: report.service, id: photo.id }, { teamOnly: true });
+    await s.live.publish("reports", { service: report.service, area: report.area, id: report.id });
+    await s.live.publish("photos", { service: report.service, id: photo.id }, { teamOnly: true });
     res.json({ ok: true, status });
   });
 
   /* ---------------- dashboard and log ---------------- */
 
-  r.get("/stats", (req, res) => {
+  r.get("/stats", async (req, res) => {
     res.json({
       ok: true,
-      stats: s.stats.overview(serviceFor(req), intParam(req.query.days, { min: 1, max: 90, fallback: 7 })),
+      stats: await s.stats.overview(serviceFor(req), intParam(req.query.days, { min: 1, max: 90, fallback: 7 })),
     });
   });
 
-  r.get("/system", requireRole("admin"), (_req, res) => {
-    res.json({ ok: true, system: s.monitor.summary({ live: s.live.size }) });
+  r.get("/system", requireRole("admin"), async (_req, res) => {
+    res.json({ ok: true, system: await s.monitor.summary({ live: s.live.size }) });
   });
 
-  r.post("/system/errors/clear", requireRole("admin"), (req, res) => {
-    const n = s.monitor.clearErrors();
-    s.audit.log(req.user, "system.clearErrors", { detail: { n } });
+  r.post("/system/errors/clear", requireRole("admin"), async (req, res) => {
+    const n = await s.monitor.clearErrors();
+    await s.audit.log(req.user, "system.clearErrors", { detail: { n } });
     res.json({ ok: true, cleared: n });
   });
 
-  r.get("/audit", requireRole("supervisor", "admin"), (req, res) => {
+  r.get("/audit", requireRole("supervisor", "admin"), async (req, res) => {
     const service = req.user.role === "admin" ? serviceFor(req) : req.user.service;
     res.json({
       ok: true,
-      entries: s.audit.list({ service, before: intParam(req.query.before, { min: 1, fallback: null }), limit: 50 }),
+      entries: await s.audit.list({
+        service,
+        before: intParam(req.query.before, { min: 1, fallback: null }),
+        limit: 50,
+      }),
     });
   });
 
   /* Spreadsheets for the team's own reporting. Requests hold phone numbers,
      so only supervisors and admins can export them, and it's logged. */
-  r.get("/export/:what", (req, res) => {
+  r.get("/export/:what", async (req, res) => {
     const service = serviceFor(req);
     const days = intParam(req.query.days, { min: 1, max: 180, fallback: 30 });
     const since = Date.now() - days * 24 * 3600e3;
@@ -420,23 +432,26 @@ export function teamRoutes(s) {
         "fixed at",
         "team note",
       ];
-      rows = s.db
-        .prepare(`SELECT * FROM reports WHERE started_at >= ? ${service ? "AND service = ?" : ""} ORDER BY started_at`)
-        .all(...(service ? [since, service] : [since]))
-        .map((r) => [
-          r.id,
-          r.service,
-          r.area,
-          r.problem,
-          r.people,
-          r.fine,
-          r.people >= 2 || r.team_confirmed ? "yes" : "no",
-          r.status,
-          iso(r.started_at),
-          iso(r.confirmed_at),
-          iso(r.closed_at || r.resolved_at),
-          r.team_note,
-        ]);
+      rows = (
+        await s.db
+          .prepare(
+            `SELECT * FROM reports WHERE started_at >= ? ${service ? "AND service = ?" : ""} ORDER BY started_at`,
+          )
+          .all(...(service ? [since, service] : [since]))
+      ).map((r) => [
+        r.id,
+        r.service,
+        r.area,
+        r.problem,
+        r.people,
+        r.fine,
+        r.people >= 2 || r.team_confirmed ? "yes" : "no",
+        r.status,
+        iso(r.started_at),
+        iso(r.confirmed_at),
+        iso(r.closed_at || r.resolved_at),
+        r.team_note,
+      ]);
     } else if (req.params.what === "requests") {
       if (req.user.role === "staff") throw forbidden("supervisorOnly");
       head = [
@@ -455,26 +470,29 @@ export function teamRoutes(s) {
         "visit",
         "closed",
       ];
-      rows = s.db
-        .prepare(`SELECT * FROM requests WHERE created_at >= ? ${service ? "AND service = ?" : ""} ORDER BY created_at`)
-        .all(...(service ? [since, service] : [since]))
-        .map((q) => [
-          q.ref,
-          q.service,
-          q.area,
-          q.problem,
-          q.scope,
-          q.name,
-          q.phone,
-          q.place,
-          q.meter,
-          q.status,
-          iso(q.created_at),
-          iso(q.first_response_at),
-          iso(q.visit_at),
-          iso(q.closed_at),
-        ]);
-      s.audit.log(req.user, "export.requests", { service, detail: { days, rows: rows.length } });
+      rows = (
+        await s.db
+          .prepare(
+            `SELECT * FROM requests WHERE created_at >= ? ${service ? "AND service = ?" : ""} ORDER BY created_at`,
+          )
+          .all(...(service ? [since, service] : [since]))
+      ).map((q) => [
+        q.ref,
+        q.service,
+        q.area,
+        q.problem,
+        q.scope,
+        q.name,
+        q.phone,
+        q.place,
+        q.meter,
+        q.status,
+        iso(q.created_at),
+        iso(q.first_response_at),
+        iso(q.visit_at),
+        iso(q.closed_at),
+      ]);
+      await s.audit.log(req.user, "export.requests", { service, detail: { days, rows: rows.length } });
     } else {
       throw notFound();
     }
@@ -485,32 +503,32 @@ export function teamRoutes(s) {
       .send(csv);
   });
 
-  r.get("/live", (req, res) => {
-    s.live.connect(req, res, { service: req.user.service, all: req.user.role === "admin", userId: req.user.id });
+  r.get("/live", async (req, res) => {
+    await s.live.connect(req, res, { service: req.user.service, all: req.user.role === "admin", userId: req.user.id });
   });
 
   /* ---------------- live chats ---------------- */
 
-  r.get("/chats", (req, res) => {
+  r.get("/chats", async (req, res) => {
     const offset = intParam(req.query.offset, { min: 0, max: 100000, fallback: 0 });
     res.json({
       ok: true,
-      chats: s.chats.list(req.user, { status: req.query.status, service: serviceFor(req), offset }),
-      total: s.chats.count(req.user, { status: req.query.status, service: serviceFor(req) }),
+      chats: await s.chats.list(req.user, { status: req.query.status, service: serviceFor(req), offset }),
+      total: await s.chats.count(req.user, { status: req.query.status, service: serviceFor(req) }),
     });
   });
 
-  r.get("/chats/:id", (req, res) => res.json({ ok: true, chat: s.chats.open(req.user, req.params.id) }));
+  r.get("/chats/:id", async (req, res) => res.json({ ok: true, chat: await s.chats.open(req.user, req.params.id) }));
 
-  r.post("/chats/:id", (req, res) => {
+  r.post("/chats/:id", async (req, res) => {
     const { action, body } = req.body;
     const chat =
       action === "say"
-        ? s.chats.teamSays(req.user, req.params.id, body)
+        ? await s.chats.teamSays(req.user, req.params.id, body)
         : action === "take"
-          ? s.chats.take(req.user, req.params.id)
+          ? await s.chats.take(req.user, req.params.id)
           : action === "close"
-            ? s.chats.close(req.user, req.params.id)
+            ? await s.chats.close(req.user, req.params.id)
             : null;
     if (!chat) return res.status(400).json({ ok: false, reason: "badAction" });
     res.json({ ok: true, chat });
@@ -518,44 +536,44 @@ export function teamRoutes(s) {
 
   /* ---------------- accounts ---------------- */
 
-  r.get("/users", requireRole("admin"), (_req, res) => res.json({ ok: true, users: s.users.list() }));
+  r.get("/users", requireRole("admin"), async (_req, res) => res.json({ ok: true, users: await s.users.list() }));
 
-  r.post("/users", requireRole("admin"), (req, res) => {
-    res.status(201).json({ ok: true, ...s.users.create(req.user, req.body) });
+  r.post("/users", requireRole("admin"), async (req, res) => {
+    res.status(201).json({ ok: true, ...(await s.users.create(req.user, req.body)) });
   });
 
-  r.patch("/users/:id", requireRole("admin"), (req, res) => {
-    res.json({ ok: true, user: s.users.update(req.user, req.params.id, req.body) });
+  r.patch("/users/:id", requireRole("admin"), async (req, res) => {
+    res.json({ ok: true, user: await s.users.update(req.user, req.params.id, req.body) });
   });
 
-  r.get("/users/:id", requireRole("admin"), (req, res) => {
-    const detail = s.users.detail(req.user, req.params.id);
-    const activity = s.audit.list({ userId: detail.user.id, limit: 15 });
+  r.get("/users/:id", requireRole("admin"), async (req, res) => {
+    const detail = await s.users.detail(req.user, req.params.id);
+    const activity = await s.audit.list({ userId: detail.user.id, limit: 15 });
     res.json({ ok: true, ...detail, activity });
   });
 
-  r.post("/users/:id/reset", requireRole("admin"), (req, res) => {
-    res.json({ ok: true, ...s.users.resetPassword(req.user, req.params.id, req.body) });
+  r.post("/users/:id/reset", requireRole("admin"), async (req, res) => {
+    res.json({ ok: true, ...(await s.users.resetPassword(req.user, req.params.id, req.body)) });
   });
 
-  r.post("/users/:id/password", requireRole("admin"), (req, res) => {
-    res.json({ ok: true, user: s.users.setPassword(req.user, req.params.id, req.body) });
+  r.post("/users/:id/password", requireRole("admin"), async (req, res) => {
+    res.json({ ok: true, user: await s.users.setPassword(req.user, req.params.id, req.body) });
   });
 
-  r.post("/users/:id/signout", requireRole("admin"), (req, res) => {
-    res.json({ ok: true, ...s.users.endSession(req.user, req.params.id, req.body.session ?? null, req.body) });
+  r.post("/users/:id/signout", requireRole("admin"), async (req, res) => {
+    res.json({ ok: true, ...(await s.users.endSession(req.user, req.params.id, req.body.session ?? null, req.body)) });
   });
 
-  r.post("/users/:id/unlock", requireRole("admin"), (req, res) => {
-    res.json({ ok: true, user: s.users.unlock(req.user, req.params.id) });
+  r.post("/users/:id/unlock", requireRole("admin"), async (req, res) => {
+    res.json({ ok: true, user: await s.users.unlock(req.user, req.params.id) });
   });
 
-  r.post("/users/:id/remove", requireRole("admin"), (req, res) => {
-    res.json({ ok: true, ...s.users.remove(req.user, req.params.id, req.body) });
+  r.post("/users/:id/remove", requireRole("admin"), async (req, res) => {
+    res.json({ ok: true, ...(await s.users.remove(req.user, req.params.id, req.body)) });
   });
 
-  r.post("/signout-everyone", requireRole("admin"), (req, res) => {
-    res.json({ ok: true, ...s.users.signOutEveryone(req.user, req.body) });
+  r.post("/signout-everyone", requireRole("admin"), async (req, res) => {
+    res.json({ ok: true, ...(await s.users.signOutEveryone(req.user, req.body)) });
   });
 
   return r;

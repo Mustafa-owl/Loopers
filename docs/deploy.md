@@ -2,6 +2,12 @@
 
 This walks through a fresh Ubuntu 24.04 server (any small VPS: 1 CPU, 1 GB of memory is enough for a city). It takes about half an hour. You need a domain name pointing at the server's address.
 
+## Netlify
+
+For Netlify, connect this repository as a site and enable Netlify Database and Blobs for it. `netlify.toml` builds the public assets and routes the Express app through Netlify Server; the app applies the checked-in Postgres migrations at startup. Scheduled functions run housekeeping every 10 minutes and news checks every 30 minutes.
+
+Set the site's environment variables from `.env.example`, especially `PUBLIC_URL`, `VAPID_SUBJECT`, and `ADMIN_USERNAME`/`ADMIN_PASSWORD`. Netlify supplies `NETLIFY_DB_URL` when Database is enabled. Deploy the site, then check `/api/health` and sign in at `/team.html`. See the Netlify deployment logs for the initial admin credentials if no password was configured.
+
 ## 1. Node.js and nginx
 
 ```
